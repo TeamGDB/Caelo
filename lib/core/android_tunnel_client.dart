@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:flutter/services.dart';
 
+import 'access_network.dart';
 import 'config_store.dart';
 import 'diagnostics.dart';
 import 'handshake_watchdog.dart';
@@ -233,6 +234,9 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
       await _release();
       if (cancelled()) return;
       await _channel.invokeMethod<void>('stop').catchError((_) {});
+      if (!cancelled() && proofFailed && profile != null) {
+        await NetworkMonitor.instance.settleAfterVpnStop();
+      }
       if (cancelled()) return;
       _emit(
         TunnelStatus(

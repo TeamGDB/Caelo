@@ -31,14 +31,20 @@ type stabilityCheck struct {
 // VerifyLive checks the proxy that already owns the system tunnel. Do not
 // create another Xray here. Successful streams stay on its HTTP/2 pool.
 func VerifyLive(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error)) bool {
+	return MeasureLive(ctx, dial) != nil
+}
+
+// MeasureLive also returns the first response for an in-process client,
+// which can display its elapsed time without opening a fifth connection.
+func MeasureLive(ctx context.Context, dial protocol.ProxyDial) *Result {
 	target, _ := url.Parse("https://ifconfig.me/ip")
 	return verifyLive(ctx, &http.Transport{DialContext: dial}, target, stabilityInterval)
 }
 
-func verifyLive(ctx context.Context, tr *http.Transport, target *url.URL, interval time.Duration) bool {
+func verifyLive(ctx context.Context, tr *http.Transport, target *url.URL, interval time.Duration) *Result {
 	dial := tr.DialContext
 	if dial == nil || target.Scheme != "https" {
-		return false
+		return nil
 	}
 	keepOneStream(tr)
 	var roots *x509.CertPool
@@ -54,7 +60,7 @@ func verifyLive(ctx context.Context, tr *http.Transport, target *url.URL, interv
 		},
 		fresh: func(ctx context.Context) error { return freshStreams(ctx, dial, target, roots) },
 	}
-	_, err := runHTTP(ctx, Options{URL: target.String(), Timeout: 8 * time.Second}, check, tr, Result{}, latencySources{})
+	result, err := runHTTP(ctx, Options{URL: target.String(), Timeout: 8 * time.Second}, check, tr, Result{}, latencySources{})
 	if err != nil {
 		reason := "request"
 		if strings.Contains(err.Error(), "new proxy stream failed") {
@@ -63,8 +69,9 @@ func verifyLive(ctx context.Context, tr *http.Transport, target *url.URL, interv
 			reason = "timeout"
 		}
 		diag.Verbosef("event=live_check_failed replies=%d reason=%s", replies, reason)
+		return nil
 	}
-	return err == nil
+	return result
 }
 
 // Multiplexed XHTTP can open both new streams on the original connection.

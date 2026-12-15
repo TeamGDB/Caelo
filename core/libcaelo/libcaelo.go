@@ -107,6 +107,15 @@ func caelo_check(url *C.char, timeoutMs C.int) *C.char {
 	return success(result)
 }
 
+//export caelo_check_stable
+func caelo_check_stable(timeoutMs C.int) *C.char {
+	result, err := session.CheckStable(time.Duration(timeoutMs) * time.Millisecond)
+	if err != nil {
+		return failure(err)
+	}
+	return success(result)
+}
+
 // caelo_probe answers whether one configuration carries traffic, without
 // touching the machine's networking or the tunnel that may already be up.
 //

@@ -1060,7 +1060,7 @@ class ServerSelectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Mobile clients can keep the first successful XHTTP connection in the VPN.
+  /// Keep the first successful XHTTP connection in a supported live client.
   /// Only use this for one unambiguous endpoint and a pinned server.
   Future<PreparedConnection?> _tryLiveXHttp(
     SubscriptionServerCatalog source,
@@ -1128,6 +1128,15 @@ class ServerSelectionController extends ChangeNotifier {
     Future<void> remember() async {
       await waitForPath();
       if (await current() != raw || stopped()) return;
+      if (settings.stabilityEnabled && active?.id == server.id) {
+        activeMask = (
+          profile: first,
+          number: 1,
+          total: candidates.length,
+          checks: MaskPicker.stabilityChecks,
+        );
+        notifyListeners();
+      }
       await picker.history.remember(raw, first.id);
     }
 

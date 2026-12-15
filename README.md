@@ -86,7 +86,7 @@ auto-selection enabled to test the first profile inside the system VPN.
 | **Android** | `VpnService` | the whole device |
 | **iOS** | NetworkExtension packet tunnel | the whole device |
 | **Linux** | privileged service from the deb or rpm; in-process otherwise | the whole machine, or this process |
-| **Windows** | — | interface only |
+| **Windows** | Windows service or portable client | the whole machine with the service, only Caelo in the portable build |
 
 ## Architecture
 

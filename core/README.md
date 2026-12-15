@@ -230,6 +230,11 @@ HTTPS requests and two new TLS streams on that instance within 28 seconds.
 It retains the working transport on success. A rejected startup can trigger
 standalone checks of up to three other profiles for the same node.
 
+The portable Windows client runs the same check in its own Xray instance.
+The installed system service has a separate connection lifecycle. The portable
+client verifies traffic from Caelo only and leaves other applications' routes
+unchanged.
+
 The app requires `stability_checks == 4` before promoting a profile, including
 a previous winner. Short background measurements can still populate the
 latency list. In this mode they cannot save a profile or trigger a move to a

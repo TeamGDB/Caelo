@@ -186,7 +186,11 @@ func TestLiveXHTTPProofKeepsTheWorkingProxy(t *testing.T) {
 			return active.DialContext(ctx, network, addr)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
-		ok := verifyLive(ctx, tlsTransport, target, 5*time.Millisecond)
+		report := verifyLive(ctx, tlsTransport, target, 5*time.Millisecond)
+		ok := report != nil
+		if ok && (report.StabilityChecks != stabilityRequests || report.Body != "ok") {
+			t.Fatal("incomplete live verification")
+		}
 		cancel()
 		if ok == block || requests.Load() != 4 || count.Load() != 3 {
 			t.Fatal("live verification", ok, "requests", requests.Load(), "streams", count.Load())

@@ -110,17 +110,21 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
   late CaeloThemeMode _themeMode = widget.themeMode;
   late CaeloLocaleMode _localeMode = widget.localeMode;
   late bool _accessGranted = widget.accessGranted;
+  late final TunnelClient _client = widget.tunnelClient ?? _pickClient();
   late final ServerSelectionController _servers = ServerSelectionController(
     widget.serverCatalog ?? SubscriptionServerCatalog(),
     liveXHttp:
-        (Platform.isIOS || Platform.isAndroid) && widget.tunnelClient == null,
+        widget.tunnelClient == null &&
+        (Platform.isIOS ||
+            Platform.isAndroid ||
+            (Platform.isWindows && _client is CoreTunnelClient)),
   );
 
   // The only place a TunnelClient implementation is named. What it dials is
   // decided by the server list right before each connection, so the server the
   // screen shows and the one the tunnel uses cannot drift apart (#101).
   late final TunnelController _controller = TunnelController(
-    widget.tunnelClient ?? _pickClient(),
+    _client,
     prepare: _servers.prepareConnection,
     health: Platform.isIOS && widget.tunnelClient == null
         ? TunnelHealth(

@@ -229,6 +229,7 @@ void main() {
       NetworkMonitor.instance.update(AccessNetwork.wifi);
       await first.live!.remember();
       expect(await picker.history.lookup(_link), 'tcp-split');
+      expect(controller.activeMask?.checks, MaskPicker.stabilityChecks);
       final next = await prepare();
       final retry = await next.live!.remaining();
       expect(retry.id, node.id);

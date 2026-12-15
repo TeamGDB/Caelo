@@ -47,27 +47,40 @@ func (g *guardedTunnel) WaitAlive(timeout time.Duration) bool {
 // Keep device traffic behind the guard until the exact live outbound is
 // verified. Closing the guard cancels both the request and stability waits.
 func (g *guardedTunnel) VerifyStartup(timeout time.Duration, verify protocol.StartupVerifier) bool {
-	if !g.deferredIPv6 || g.guard.Failed() {
+	if !g.deferredIPv6 || g.guard.Failed() || !g.verifyStartup(timeout, g.guard.Done(), verify) || g.guard.Failed() {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	go func() {
-		select {
-		case <-g.guard.Done():
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-	if !verify(ctx, g.Dial) || ctx.Err() != nil || g.guard.Failed() {
-		return false
-	}
-	g.alive.Store(time.Now().UnixNano())
 	g.guard.allowTraffic()
 	g.guard.checkIPv6OnDemand(func(ctx context.Context) bool {
 		return ipv6Reachable(ctx, g.Dial, ipv6Targets, nil)
 	})
 	return true
+}
+
+func (d dialer) VerifyStartup(timeout time.Duration, verify protocol.StartupVerifier) bool {
+	return d.verifyStartup(timeout, d.stop, verify)
+}
+
+func (in *instance) verifyStartup(timeout time.Duration, done <-chan struct{}, verify protocol.StartupVerifier) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if !verify(ctx, in.Dial) || ctx.Err() != nil {
+		return false
+	}
+	select {
+	case <-done:
+		return false
+	default:
+		in.alive.Store(time.Now().UnixNano())
+		return true
+	}
 }
 
 var _ protocol.Tunnel = (*guardedTunnel)(nil)

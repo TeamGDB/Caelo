@@ -37,6 +37,17 @@ class NetworkMonitor extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Android can report the old VPN path as lost after the stop command
+  /// returns. Take the next probe's revision only after callbacks settle.
+  /// Leave real network changes visible to every other listener.
+  Future<void> settleAfterVpnStop() async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final before = _revision;
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (_revision == before && _current != AccessNetwork.offline) return;
+    }
+  }
+
   void stop() {
     unawaited(_subscription?.cancel());
     _subscription = null;

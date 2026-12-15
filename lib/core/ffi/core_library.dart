@@ -536,19 +536,30 @@ abstract final class CoreLibrary {
     Duration timeout, {
     bool extended = false,
   }) async {
+    final result = await _waitForProof(
+      extended ? 'caelo_wait_stable_proxy_fd' : 'caelo_wait_handshake_fd',
+      timeout,
+    );
+    return result['handshake'] == true;
+  }
+
+  static Future<Map<String, dynamic>> checkStable(Duration timeout) =>
+      _waitForProof('caelo_check_stable', timeout);
+
+  static Future<Map<String, dynamic>> _waitForProof(
+    String symbol,
+    Duration timeout,
+  ) {
     final timeoutMs = timeout.inMilliseconds;
-    final result = await Isolate.run(() {
+    return Isolate.run(() {
       final library = _open();
       return _require(
         _consume(
           library,
-          library.lookupFunction<_WaitNative, _Wait>(
-            extended ? 'caelo_wait_stable_proxy_fd' : 'caelo_wait_handshake_fd',
-          )(timeoutMs),
+          library.lookupFunction<_WaitNative, _Wait>(symbol)(timeoutMs),
         ),
       );
     });
-    return result['handshake'] == true;
   }
 
   /// The sockets carrying tunnel traffic, for the platform to exclude from its
