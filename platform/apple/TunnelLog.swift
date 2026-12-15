@@ -7,6 +7,7 @@ struct StartupFailure {
     static let shared = FileManager.default.containerURL(
         forSecurityApplicationGroupIdentifier: "group.team.gdb.caelo"
     ).map { StartupFailure(url: $0.appendingPathComponent("Library/Caches/Caelo/start.failed")) }
+    static let split = shared.map { StartupFailure(url: $0.url.appendingPathExtension("routes")) }
     let url: URL
 
     func record(_ id: UUID) {

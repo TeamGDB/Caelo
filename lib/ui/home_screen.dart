@@ -210,6 +210,7 @@ String? _explain(
   AppLocalizations l10n, [
   String? removedName,
 ]) => switch (failure) {
+  TunnelFailure.splitRoutes => l10n.splitRejected,
   TunnelFailure.packetTransportStopped => l10n.packetTransportStopped,
   TunnelFailure.serviceOlderThanApp => l10n.serviceOlderThanApp,
   TunnelFailure.appOlderThanService => l10n.appOlderThanService,

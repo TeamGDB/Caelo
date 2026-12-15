@@ -10,6 +10,7 @@ import '../core/desktop_updater.dart';
 import '../core/update_download.dart';
 import '../core/update_flow.dart';
 import '../core/settings_store.dart';
+import '../core/split_tunnel.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../main.dart' show AccessScope, LocaleModeScope, ThemeModeScope;
 import '../theme/app_theme.dart';
@@ -17,6 +18,7 @@ import '../theme/palette.dart';
 import 'config_screen.dart';
 import 'log_screen.dart';
 import 'masking_screen.dart';
+import 'split_tunnel_screen.dart';
 import 'widgets/caelo_surface.dart';
 
 /// Resolved once. The core's version cannot change while the app is running,
@@ -372,6 +374,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ? l10n.maskOn
                             : l10n.maskOff,
                         onTap: () => MaskingScreen.open(context),
+                      ),
+                    ),
+                    ListenableBuilder(
+                      listenable: SplitStore.instance,
+                      builder: (context, _) => _Row(
+                        label: l10n.splitTitle,
+                        value: SplitStore.instance.value?.enabled == true
+                            ? l10n.splitOn
+                            : l10n.splitOff,
+                        onTap: () => Navigator.of(context).push(
+                          CupertinoPageRoute<void>(
+                            builder: (_) => const SplitTunnelScreen(),
+                          ),
+                        ),
                       ),
                     ),
                   ],

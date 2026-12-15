@@ -9,6 +9,132 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get splitTitle => 'Раздельное туннелирование';
+
+  @override
+  String get splitRejected =>
+      'Не удалось применить правила. Выберите меньший список или отключите раздельное туннелирование.';
+
+  @override
+  String get splitEnable => 'Использовать правила';
+
+  @override
+  String get splitOn => 'Включено';
+
+  @override
+  String get splitOff => 'Выключено';
+
+  @override
+  String get splitWhen =>
+      'Изменения вступят в силу при следующем подключении из Caelo.';
+
+  @override
+  String get splitEmpty => 'Добавьте список ниже, затем включите правила.';
+
+  @override
+  String get splitDirect => 'Из списка напрямую';
+
+  @override
+  String get splitDirectHint => 'Остальные адреса через VPN.';
+
+  @override
+  String get splitOnly => 'Только список через VPN';
+
+  @override
+  String get splitOnlyHint => 'Остальные адреса напрямую.';
+
+  @override
+  String get splitScope =>
+      'Правила действуют по IP. В подсеть могут попасть другие сайты с общими адресами. DNS сервера остаётся в туннеле.';
+
+  @override
+  String get splitLists => 'Списки адресов';
+
+  @override
+  String get splitLink => 'Добавить по ссылке';
+
+  @override
+  String get splitFile => 'Импортировать файл';
+
+  @override
+  String get splitManual => 'Ввести адреса';
+
+  @override
+  String get splitDomain => 'Получить IP домена';
+
+  @override
+  String get splitDomainHint =>
+      'Caelo запросит адреса домена у текущего DNS. Сохранятся только IP из предпросмотра. Со временем они могут измениться.';
+
+  @override
+  String get splitManualHint =>
+      'Введите IP-адреса или подсети в формате CIDR, по одному в строке.';
+
+  @override
+  String get splitFormats =>
+      'Списки JSON, правила ip_cidr из sing-box или TXT с IP и подсетями CIDR. До 64 МБ на файл.';
+
+  @override
+  String get splitPreview => 'Предпросмотр';
+
+  @override
+  String get splitAdd => 'Добавить список';
+
+  @override
+  String get splitRemove => 'Удалить список?';
+
+  @override
+  String get splitAuto => 'Обновлять раз в сутки';
+
+  @override
+  String get splitAutoHint =>
+      'Пока Caelo открыто, активные списки по ссылке обновляются раз в сутки. Файлы хранятся локально.';
+
+  @override
+  String get splitRefresh => 'Обновить';
+
+  @override
+  String get splitStale =>
+      'Обновить не удалось. Используется сохранённый список.';
+
+  @override
+  String get splitSaved => 'Сохранено';
+
+  @override
+  String get splitInvalidUrl =>
+      'Введите HTTPS-ссылку на список без логина и пароля.';
+
+  @override
+  String get splitInvalid =>
+      'Проверьте формат списка и префиксы подсетей. Нужен хотя бы один IP-адрес.';
+
+  @override
+  String get splitDownload =>
+      'Не удалось загрузить список. Проверьте ссылку и подключение.';
+
+  @override
+  String get splitLookup => 'Не удалось получить IP домена.';
+
+  @override
+  String get splitLimit =>
+      'Допускается до 32 списков, 64 МБ на файл и 8 192 активных подсети. Попробуйте выбрать меньше сервисов.';
+
+  @override
+  String get splitStorage =>
+      'Не удалось прочитать или сохранить правила на устройстве.';
+
+  @override
+  String get splitReset => 'Сбросить правила';
+
+  @override
+  String get splitConfirmReset =>
+      'Удалить все сохранённые списки и отключить раздельное туннелирование?';
+
+  @override
+  String get splitSystem =>
+      'Для раздельного туннелирования нужна системная служба Caelo. В этой версии VPN работает только внутри приложения.';
+
+  @override
   String get appTitle => 'Caelo';
 
   @override

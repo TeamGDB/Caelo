@@ -1,8 +1,9 @@
 package split
 
 import (
-	"go4.org/netipx"
 	"net/netip"
+
+	"go4.org/netipx"
 )
 
 const (

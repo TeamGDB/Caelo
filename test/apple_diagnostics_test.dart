@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:caelo/core/apple_tunnel_client.dart';
 import 'package:caelo/core/app_storage.dart';
 import 'package:caelo/core/config_store.dart';
 import 'package:caelo/core/settings_store.dart';
+import 'package:caelo/core/split_tunnel.dart';
 import 'package:caelo/core/tunnel.dart';
 import 'package:caelo/core/tunnel_controller.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +19,17 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  setUp(() async {
+    final directory = await Directory.systemTemp.createTemp('caelo-start-');
+    AppStorage.testDirectory = directory;
+    SettingsStore.forgetCache();
+    addTearDown(() async {
+      SettingsStore.forgetCache();
+      AppStorage.testDirectory = null;
+      await directory.delete(recursive: true);
+    });
+  });
 
   Future<void> status(String value) => messenger.handlePlatformMessage(
     channel.name,
@@ -79,16 +92,54 @@ void main() {
     });
   }
 
+  test(
+    'a live profile passes the compiled routes and no import metadata',
+    () async {
+      final store = SplitStore.instance;
+      await store.add(
+        SplitSource(
+          name: 'local',
+          updated: DateTime.now(),
+          url: Uri.parse('https://example.org/test'),
+          prefixes: const ['192.0.2.0/24'],
+        ),
+      );
+      await store.edit((s) => s.copy(enabled: true, mode: SplitMode.only));
+      addTearDown(() => store.edit((_) => const SplitSettings()));
+      final requested = Completer<Map>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isRunning') return false;
+        if (call.method == 'connect') requested.complete(call.arguments as Map);
+        return null;
+      });
+      final client = AppleTunnelClient();
+      addTearDown(client.dispose);
+      final connect = client.connectProfile('local-test', extended: true);
+      final request = await requested.future.timeout(
+        const Duration(seconds: 2),
+      );
+      expect(request['config'], 'local-test');
+      expect(request['extended'], isTrue);
+      expect(jsonDecode(request['split'] as String), {
+        'mode': 'only',
+        'prefixes': ['192.0.2.0/24'],
+      });
+      await status('connected');
+      await connect;
+    },
+  );
+
+  test('a rejected route list is distinct from a failed proxy proof', () async {
+    messenger.setMockMethodCallHandler(channel, (_) async => false);
+    final client = AppleTunnelClient();
+    addTearDown(client.dispose);
+    await status('splitFailed');
+    await status('disconnected');
+    expect(client.current.failure, TunnelFailure.splitRoutes);
+  });
+
   for (final scenario in ['manual', 'automatic', 'stop', 'settings']) {
     test('Apple handles a late startup result for $scenario', () async {
-      final directory = await Directory.systemTemp.createTemp('caelo-start-');
-      AppStorage.testDirectory = directory;
-      SettingsStore.forgetCache();
-      addTearDown(() async {
-        SettingsStore.forgetCache();
-        AppStorage.testDirectory = null;
-        await directory.delete(recursive: true);
-      });
       await ConfigStore.create('local', 'vless://fixture');
       final starts = [Completer<void>(), Completer<void>()];
       var attempts = 0;

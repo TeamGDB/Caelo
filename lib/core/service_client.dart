@@ -118,8 +118,7 @@ class ServiceVersionMismatch implements Exception {
 ///
 /// The service runs as root and does what the app may not: create a tunnel
 /// interface and take over the machine's routing. Everything it accepts is
-/// reachable by whoever can open its socket, so the protocol is four commands
-/// and no more.
+/// reachable by whoever can open its socket.
 ///
 /// The configuration is sent over the socket rather than by path. Handing a
 /// root process a filename would turn "connect" into "read any file on this
@@ -237,8 +236,18 @@ abstract final class ServiceClient {
   }
 
   /// Brings the whole machine's traffic into the tunnel.
-  static Future<Map<String, dynamic>> connect(String configText) =>
-      _send({'command': 'connect', 'config': configText});
+  static Future<Map<String, dynamic>> connect(
+    String configText, {
+    Map<String, dynamic>? policy,
+  }) => _send(
+    {
+      'command': policy == null ? 'connect' : 'connect_split',
+      'config': configText,
+      'split': ?policy,
+    },
+    // Applying a large complement can take longer than the handshake.
+    timeout: Duration(seconds: policy == null ? 30 : 90),
+  );
 
   static Future<Map<String, dynamic>> disconnect() =>
       _send({'command': 'disconnect'});

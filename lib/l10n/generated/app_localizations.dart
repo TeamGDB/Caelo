@@ -98,6 +98,228 @@ abstract class AppLocalizations {
     Locale('ru'),
   ];
 
+  /// No description provided for @splitTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Split tunneling'**
+  String get splitTitle;
+
+  /// No description provided for @splitRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not apply routing rules. Choose a smaller list or disable split tunneling.'**
+  String get splitRejected;
+
+  /// No description provided for @splitEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'Use split tunneling'**
+  String get splitEnable;
+
+  /// No description provided for @splitOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get splitOn;
+
+  /// No description provided for @splitOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get splitOff;
+
+  /// No description provided for @splitWhen.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes apply the next time you connect from Caelo.'**
+  String get splitWhen;
+
+  /// No description provided for @splitEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a list below, then turn on split tunneling.'**
+  String get splitEmpty;
+
+  /// No description provided for @splitDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Send listed IPs directly'**
+  String get splitDirect;
+
+  /// No description provided for @splitDirectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Other destinations use the VPN.'**
+  String get splitDirectHint;
+
+  /// No description provided for @splitOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only listed IPs use the VPN'**
+  String get splitOnly;
+
+  /// No description provided for @splitOnlyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything else goes directly.'**
+  String get splitOnlyHint;
+
+  /// No description provided for @splitScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Matches IP addresses. A network may include other sites that share those addresses. VPN DNS stays in the tunnel.'**
+  String get splitScope;
+
+  /// No description provided for @splitLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination lists'**
+  String get splitLists;
+
+  /// No description provided for @splitLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a link'**
+  String get splitLink;
+
+  /// No description provided for @splitFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Import a file'**
+  String get splitFile;
+
+  /// No description provided for @splitManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter addresses'**
+  String get splitManual;
+
+  /// No description provided for @splitDomain.
+  ///
+  /// In en, this message translates to:
+  /// **'Look up a domain'**
+  String get splitDomain;
+
+  /// No description provided for @splitDomainHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Caelo will ask the current DNS resolver for this domain. Only the IP addresses shown in the preview will be saved. They may change.'**
+  String get splitDomainHint;
+
+  /// No description provided for @splitManualHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter IP addresses or CIDR networks, one per line.'**
+  String get splitManualHint;
+
+  /// No description provided for @splitFormats.
+  ///
+  /// In en, this message translates to:
+  /// **'JSON lists, sing-box ip_cidr or plain text with IP addresses and CIDR networks. Up to 64 MiB per file.'**
+  String get splitFormats;
+
+  /// No description provided for @splitPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get splitPreview;
+
+  /// No description provided for @splitAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add list'**
+  String get splitAdd;
+
+  /// No description provided for @splitRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this list?'**
+  String get splitRemove;
+
+  /// No description provided for @splitAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh daily'**
+  String get splitAuto;
+
+  /// No description provided for @splitAutoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'While Caelo is open, enabled links refresh once a day. Files stay local.'**
+  String get splitAutoHint;
+
+  /// No description provided for @splitRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get splitRefresh;
+
+  /// No description provided for @splitStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh failed. Using the last saved list.'**
+  String get splitStale;
+
+  /// No description provided for @splitSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get splitSaved;
+
+  /// No description provided for @splitInvalidUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an HTTPS list link without a login or password.'**
+  String get splitInvalidUrl;
+
+  /// No description provided for @splitInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'No usable IP list. Check the file format and network prefixes.'**
+  String get splitInvalid;
+
+  /// No description provided for @splitDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not download the list. Check the link and connection.'**
+  String get splitDownload;
+
+  /// No description provided for @splitLookup.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not resolve this domain.'**
+  String get splitLookup;
+
+  /// No description provided for @splitLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Use up to 32 lists, 64 MiB per file and 8,192 active prefixes. Try selecting fewer services.'**
+  String get splitLimit;
+
+  /// No description provided for @splitStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read or save the routing settings on this device.'**
+  String get splitStorage;
+
+  /// No description provided for @splitReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset routing settings'**
+  String get splitReset;
+
+  /// No description provided for @splitConfirmReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove all saved lists and turn off split tunneling?'**
+  String get splitConfirmReset;
+
+  /// No description provided for @splitSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Split tunneling requires the Caelo system VPN service. This installation only connects the app.'**
+  String get splitSystem;
+
   /// The application name. Not translated.
   ///
   /// In en, this message translates to:

@@ -18,6 +18,7 @@ import 'core/diagnostics.dart';
 import 'core/apple_tunnel_client.dart';
 import 'core/settings_store.dart';
 import 'core/server_catalog.dart';
+import 'core/split_tunnel.dart';
 import 'core/subscription_fetcher.dart';
 import 'core/subscription_store.dart';
 import 'core/tunnel.dart';
@@ -270,6 +271,9 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
 
   Future<void> _loadServers() async {
     _lastRefresh = DateTime.now();
+    if (_accessGranted && _controller.coversWholeMachine) {
+      unawaited(SplitStore.instance.refreshDue());
+    }
     // Cached nodes make Home useful immediately, including while offline.
     await _servers.load();
     try {

@@ -236,15 +236,41 @@ abstract final class CoreLibrary {
   /// Synchronous: it only reads text, and a subscription refresh calls it once
   /// per node.
   static Map<String, dynamic> validate(String configText) {
+    return _unary('caelo_validate', configText);
+  }
+
+  static Future<List<String>> importSplitList(String path) => Isolate.run(() {
+    final result = _unary('caelo_split_import', path);
+    return (result['prefixes'] as List).cast<String>().toList();
+  });
+
+  static Future<Map<String, dynamic>> splitRoutes({
+    required Map<String, dynamic> policy,
+    required Map<String, dynamic> description,
+    required bool exclusions,
+  }) => Isolate.run(
+    () => _unary(
+      'caelo_split_routes',
+      jsonEncode({
+        'policy': policy,
+        'allowed_ips': description['allowed_ips'],
+        'addresses': description['addresses'],
+        'dns': description['dns'],
+        'exclusions': exclusions,
+      }),
+    ),
+  );
+
+  static Map<String, dynamic> _unary(String symbol, String configText) {
     final library = _open();
     final config = configText.toNativeUtf8();
     try {
       return _require(
         _consume(
           library,
-          library.lookupFunction<_ConnectNative, _ConnectNative>(
-            'caelo_validate',
-          )(config),
+          library.lookupFunction<_ConnectNative, _ConnectNative>(symbol)(
+            config,
+          ),
         ),
       );
     } finally {

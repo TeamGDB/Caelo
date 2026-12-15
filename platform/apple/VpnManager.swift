@@ -73,6 +73,7 @@ final class VpnManager {
                 result(FlutterError(code: "connect", message: "no configuration", details: nil))
                 return
             }
+            let split = request?["split"] as? String
             #if os(macOS)
             // The extension has to be installed before there is anything to
             // describe a tunnel to. On iOS it ships inside the app and is
@@ -86,10 +87,10 @@ final class VpnManager {
                     result(FlutterError(code: "extension", message: refusal, details: nil))
                     return
                 }
-                self.connect(config, result)
+                self.connect(config, result, split: split)
             }
             #else
-            connect(config, result, extended: request?["extended"] as? Bool == true)
+            connect(config, result, split: split, extended: request?["extended"] as? Bool == true)
             #endif
 
         case "disconnect":
@@ -141,7 +142,7 @@ final class VpnManager {
         }
     }
 
-    private func connect(_ config: String, _ result: @escaping FlutterResult, extended: Bool = false) {
+    private func connect(_ config: String, _ result: @escaping FlutterResult, split: String?, extended: Bool = false) {
         load { [weak self] existing in
             guard let self else { return }
 
@@ -154,7 +155,17 @@ final class VpnManager {
             // Carried in the configuration rather than through a shared file:
             // the system hands this dictionary to the extension when it starts
             // it, so there is nothing to keep in sync and nothing left behind.
-            proto.providerConfiguration = ["config": config]
+            var provider: [String: Any] = ["config": config]
+            if let split {
+                // Persist only the compiled snapshot. A start from Settings
+                // must use the same routes even if the app isn't running.
+                guard let compressed = try? (Data(split.utf8) as NSData).compressed(using: .lzfse) else {
+                    result(FlutterError(code: "split", message: "invalid route list", details: nil))
+                    return
+                }
+                provider["split"] = compressed
+            }
+            proto.providerConfiguration = provider
 
             manager.protocolConfiguration = proto
             manager.localizedDescription = "Caelo"
@@ -240,7 +251,9 @@ final class VpnManager {
                 self.pendingStart = nil
             } else if status == .disconnected, let id = self.pendingStart {
                 self.pendingStart = nil
-                if StartupFailure.shared?.take(id) == true {
+                if StartupFailure.split?.take(id) == true {
+                    phase = "splitFailed"
+                } else if StartupFailure.shared?.take(id) == true {
                     phase = "startupFailed"
                 }
             }

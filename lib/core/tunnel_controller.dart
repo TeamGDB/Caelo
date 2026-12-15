@@ -361,7 +361,8 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
           _onClientStatus(_client.current);
           return;
         }
-        if ((!prepared.retryable && remaining == null) ||
+        if (_client.current.failure == TunnelFailure.splitRoutes ||
+            (!prepared.retryable && remaining == null) ||
             round == maxAttempts - 1) {
           value = _client.current;
           return;

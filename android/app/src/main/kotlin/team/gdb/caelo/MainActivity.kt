@@ -101,6 +101,7 @@ class MainActivity : FlutterActivity() {
             }
 
             "establish" -> establish(call, result)
+            "canExcludeRoutes" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
 
             // Advisory, and never fatal. Either descriptor may be absent on a
             // device without that address family, and protect can refuse for
@@ -151,27 +152,32 @@ class MainActivity : FlutterActivity() {
 
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                // Unbound immediately: startService keeps the service alive, and
-                // a binding held by an activity would take the tunnel down with
-                // the screen.
-                try {
-                    val service = (binder as? CaeloVpnService.LocalBinder)?.service
-                        ?: throw IllegalStateException("the tunnel service did not bind")
-
-                    result.success(
-                        service.establish(
+                // startService keeps the service alive after unbinding.
+                val service = (binder as? CaeloVpnService.LocalBinder)?.service
+                runCatching { unbindService(this) }
+                if (service == null) {
+                    result.error("establish", "the tunnel service did not bind", null)
+                    return
+                }
+                val attempt = service.beginAttempt()
+                // Building a list with thousands of routes can take seconds.
+                // Do not block activity events or the VPN revocation callback.
+                Thread({
+                    try {
+                        val fd = service.establish(
+                            attempt = attempt,
                             addresses = call.argument<List<String>>("addresses").orEmpty(),
                             routes = call.argument<List<String>>("routes").orEmpty(),
+                            excluded = call.argument<List<String>>("excluded").orEmpty(),
                             dns = call.argument<List<String>>("dns").orEmpty(),
                             mtu = call.argument<Int>("mtu") ?: 1420,
                         )
-                    )
-                } catch (error: Exception) {
-                    Log.e(TAG, "establish failed", error)
-                    result.error("establish", error.message ?: error.toString(), null)
-                } finally {
-                    runCatching { unbindService(this) }
-                }
+                        runOnUiThread { result.success(fd) }
+                    } catch (error: Exception) {
+                        Log.e(TAG, "establish failed: ${error.javaClass.simpleName}")
+                        runOnUiThread { result.error("establish", "system refused VPN settings", null) }
+                    }
+                }, "CaeloVpnRoutes").start()
             }
 
             override fun onServiceDisconnected(name: ComponentName?) = Unit

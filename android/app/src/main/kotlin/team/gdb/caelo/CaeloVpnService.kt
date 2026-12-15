@@ -6,11 +6,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.InetAddresses
+import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
 import android.os.Binder
 import android.os.IBinder
-import android.os.ParcelFileDescriptor
 import android.util.Log
 
 /**
@@ -49,7 +50,7 @@ class CaeloVpnService : VpnService() {
         fun current(): CaeloVpnService? = instance
     }
 
-    private var descriptor: ParcelFileDescriptor? = null
+    @Volatile private var generation = 0L
 
     /** Handed to whoever binds, so the activity can drive this directly. */
     inner class LocalBinder : Binder() {
@@ -93,13 +94,13 @@ class CaeloVpnService : VpnService() {
      * would shut a descriptor the core is still reading.
      */
     fun establish(
+        attempt: Long,
         addresses: List<String>,
         routes: List<String>,
+        excluded: List<String>,
         dns: List<String>,
         mtu: Int,
     ): Int {
-        teardown()
-
         // Blocking mode is left alone. The core switches the descriptor to
         // non-blocking itself when it adopts it, and setting it from both sides
         // only creates a disagreement to debug later.
@@ -119,6 +120,16 @@ class CaeloVpnService : VpnService() {
             // enable IPv6 here or allow it to bypass the VPN.
             if (host.contains(':') && addresses.none { it.contains(':') }) continue
             builder.addRoute(host, prefix)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            for (route in excluded) {
+                val (host, prefix) = splitPrefix(route, default = 0)
+                builder.excludeRoute(IpPrefix(InetAddresses.parseNumericAddress(host), prefix))
+            }
+        } else {
+            // Older versions get the already subtracted routes from the core.
+            check(excluded.isEmpty())
         }
 
         for (server in dns) {
@@ -142,15 +153,19 @@ class CaeloVpnService : VpnService() {
             )
         )
 
+        check(generation == attempt)
         val established = builder.establish()
             ?: throw IllegalStateException("the system refused to establish the tunnel")
 
-        descriptor = established
-        running = true
-
-        val fd = established.detachFd()
-        descriptor = null
-        return fd
+        // Revocation may race the system call for a large routing table.
+        return established.use {
+            synchronized(this) {
+                check(generation == attempt)
+                val fd = it.detachFd()
+                running = true
+                fd
+            }
+        }
     }
 
     /** Excludes a socket from the tunnel's own routing. */
@@ -174,10 +189,16 @@ class CaeloVpnService : VpnService() {
         super.onDestroy()
     }
 
+    @Synchronized
+    fun beginAttempt(): Long {
+        teardown()
+        return generation
+    }
+
+    @Synchronized
     private fun teardown() {
+        generation++
         running = false
-        descriptor?.close()
-        descriptor = null
     }
 
     private fun notification(): Notification {

@@ -4,8 +4,9 @@ import "C"
 
 import (
 	"encoding/json"
-	"github.com/TeamGDB/Caelo/core/internal/split"
 	"os"
+
+	"github.com/TeamGDB/Caelo/core/internal/split"
 )
 
 // Called in the app on its private, bounded spool file. The privileged
