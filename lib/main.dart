@@ -127,7 +127,16 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
   late final TunnelController _controller = TunnelController(
     _client,
     prepare: _servers.prepareConnection,
-    health: Platform.isIOS && widget.tunnelClient == null
+    alternative: _servers.prepareAlternative,
+    automaticSelected: () => _servers.isAutomatic,
+    settleAfterDisconnect: Platform.isAndroid
+        ? NetworkMonitor.instance.settleAfterVpnStop
+        : null,
+    health: widget.tunnelClient != null
+        ? null
+        : Platform.isAndroid
+        ? AndroidTunnelClient.deviceHealth()
+        : Platform.isIOS
         ? TunnelHealth(
             read: AppleTunnelClient.liveStatus,
             checkProxy: AppleTunnelClient.checkProxy,

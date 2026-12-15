@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'access_network.dart';
 import 'config_store.dart';
 import 'diagnostics.dart';
 import 'tunnel.dart';
@@ -67,6 +68,12 @@ typedef PrepareConnection =
       bool Function() cancelled,
     );
 
+typedef PrepareAlternative =
+    Future<PreparedConnection?> Function(
+      String currentId,
+      bool Function() cancelled,
+    );
+
 /// Holds the latest [TunnelStatus] and forwards user intent to the core.
 ///
 /// The decision about *where* to connect is handed to [PrepareConnection],
@@ -78,6 +85,9 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     TunnelClient client, {
     Future<bool> Function()? isConfigured,
     PrepareConnection? prepare,
+    this.alternative,
+    this.automaticSelected,
+    this.settleAfterDisconnect,
     this.maxAttempts = 3,
     this.health,
     this.livePingInterval = const Duration(seconds: 2),
@@ -88,6 +98,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     // Subscribing to a broadcast stream attaches synchronously, so nothing the
     // core reports between construction and this line can slip past.
     _subscription = _client.changes.listen(_onClientStatus);
+    health?.onResult = _onTraffic;
     addListener(_syncLivePing);
     _syncLivePing();
     unawaited(refreshConfiguration());
@@ -160,6 +171,9 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
   final TunnelClient _client;
   final Future<bool> Function() _isConfigured;
   final PrepareConnection? _prepare;
+  final PrepareAlternative? alternative;
+  final bool Function()? automaticSelected;
+  final Future<void> Function()? settleAfterDisconnect;
 
   /// How many candidates one press of the button may go through.
   final int maxAttempts;
@@ -184,6 +198,84 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
 
   /// The candidate the current connection went through.
   String? _connectedId;
+  bool _automatic = false;
+  int _trafficRevision = -1;
+  int _misses = 0;
+  int _successes = 0;
+  int _recoveries = 0;
+  final _retired = <String>{};
+
+  bool get _mayRecover =>
+      _automatic &&
+      (automaticSelected?.call() ?? true) &&
+      _prepare != null &&
+      _connectedId != null;
+
+  void _onTraffic(TrafficState state) {
+    if (value.phase != TunnelPhase.connected || _choosing) return;
+    if (_trafficRevision != health!.revision) {
+      _trafficRevision = health!.revision;
+      _misses = _successes = 0;
+    }
+    if (state == TrafficState.verified) {
+      _misses = 0;
+      if (++_successes >= 2) _clearRecovery();
+      return;
+    }
+    _successes = 0;
+    if (state != TrafficState.noReply &&
+        state != TrafficState.dns &&
+        !(health!.secondary != null && state == TrafficState.fallback)) {
+      _misses = 0;
+      return;
+    }
+    if (++_misses >= 2 && _mayRecover && _recoveries < maxAttempts) {
+      unawaited(_recover());
+    }
+  }
+
+  void _clearRecovery() {
+    _recoveries = 0;
+    _retired.clear();
+  }
+
+  // Only an automatic session can move. A second device using the same
+  // peer credentials would displace the current one, so release it first.
+  Future<void> _recover() async {
+    final id = _connectedId!;
+    final attempt = ++_attempt;
+    final tryProfile = _retired.add(id);
+    _recoveries++;
+    _misses = _successes = 0;
+    _choosing = true;
+    value = const TunnelStatus(phase: TunnelPhase.connecting);
+    Diagnostics.event('reconnect_request', {
+      'reason': 'connectionLost',
+      'attempt': _recoveries,
+      'try_profile': tryProfile && alternative != null,
+    });
+    try {
+      await _client.disconnect();
+      if (_attempt != attempt) return;
+      await settleAfterDisconnect?.call();
+      if (_attempt != attempt) return;
+      if (!_mayRecover ||
+          NetworkMonitor.instance.current == AccessNetwork.offline) {
+        _choosing = false;
+        value = const TunnelStatus.disconnected();
+        return;
+      }
+      await _connect(skip: {..._retired}, retryProfile: tryProfile ? id : null);
+    } on Object catch (error) {
+      if (_attempt != attempt) return;
+      _choosing = false;
+      Diagnostics.record('recovery failed', error: error);
+      value = const TunnelStatus(
+        phase: TunnelPhase.failed,
+        failure: TunnelFailure.connectionLost,
+      );
+    }
+  }
 
   void _onClientStatus(TunnelStatus status) {
     Diagnostics.event('client_state', {
@@ -196,14 +288,16 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     // the one that just died.
     if (status.failure == TunnelFailure.connectionLost &&
         !_choosing &&
-        _prepare != null) {
-      final lost = _connectedId;
-      Diagnostics.event('reconnect_request', {'reason': 'connectionLost'});
-      unawaited(_connect(skip: {?lost}));
+        _mayRecover &&
+        _recoveries < maxAttempts &&
+        value.phase == TunnelPhase.connected &&
+        NetworkMonitor.instance.current != AccessNetwork.offline) {
+      unawaited(_recover());
       return;
     }
     if (_choosing &&
-        (status.phase == TunnelPhase.failed ||
+        (status.phase == TunnelPhase.disconnecting ||
+            status.phase == TunnelPhase.failed ||
             status.phase == TunnelPhase.disconnected)) {
       return;
     }
@@ -270,7 +364,11 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     }
   }
 
-  Future<void> _connect({Set<String> skip = const {}}) async {
+  Future<void> _connect({
+    Set<String> skip = const {},
+    String? retryProfile,
+  }) async {
+    if (skip.isEmpty) _clearRecovery();
     Diagnostics.beginConnection(recovery: skip.isNotEmpty);
     final prepare = _prepare;
     if (prepare == null) return _client.connect();
@@ -288,7 +386,17 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
       for (var round = 0; round < maxAttempts; round++) {
         final PreparedConnection prepared;
         try {
-          prepared = await (remaining?.call() ?? prepare(tried, cancelled));
+          PreparedConnection? retry;
+          if (round == 0 && retryProfile != null && alternative != null) {
+            retry = await alternative!(retryProfile, cancelled);
+            if (cancelled()) return;
+          }
+          if (skip.isNotEmpty && !(automaticSelected?.call() ?? true)) {
+            value = const TunnelStatus.disconnected();
+            return;
+          }
+          prepared =
+              retry ?? await (remaining?.call() ?? prepare(tried, cancelled));
           remaining = null;
         } on Object catch (error) {
           if (cancelled()) return;
@@ -324,6 +432,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
 
         tried.add(id);
         _connectedId = id;
+        _automatic = prepared.retryable;
         Diagnostics.event('server_selected', {
           'round': round + 1,
           'automatic': prepared.retryable,
@@ -394,6 +503,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     ReconnectReason reason = ReconnectReason.requested,
   }) async {
     if (value.phase != TunnelPhase.connected) return;
+    if (reason != ReconnectReason.requested && !_mayRecover) return;
     Diagnostics.event('reconnect_request', {'reason': reason.name});
     await _client.disconnect();
     await _connect();

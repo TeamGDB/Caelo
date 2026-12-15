@@ -8,7 +8,7 @@ import 'diagnostics.dart';
 import 'node_chooser.dart';
 
 /// The OS owns the VPN. This is separate evidence that the phone can use
-/// it. A missed probe never releases the VPN routes or disconnects the user.
+/// it. A single missed probe never releases VPN routes.
 enum TrafficState {
   idle,
   checking,
@@ -30,6 +30,9 @@ class TunnelHealth extends ValueNotifier<TrafficState> {
     required this.read,
     this.checkProxy,
     this.request = _request,
+    this.secondary,
+    this.requireTunCounters = false,
+    this.periodic = false,
     this.startDelay = const Duration(milliseconds: 600),
   }) : super(TrafficState.idle) {
     NetworkMonitor.instance.addListener(_networkChanged);
@@ -38,6 +41,11 @@ class TunnelHealth extends ValueNotifier<TrafficState> {
   final Future<Map<String, dynamic>?> Function() read;
   final Future<Map<String, dynamic>?> Function()? checkProxy;
   final TrafficRequest request;
+  final Future<TrafficReply> Function(bool Function() stale)? secondary;
+  final bool requireTunCounters;
+  final bool periodic;
+  static const addressTarget = 'https://1.1.1.1/cdn-cgi/trace';
+  static const secondaryTarget = 'https://www.gstatic.com/generate_204';
   final Duration startDelay;
   bool _active = false;
   int _revision = 0;
@@ -47,6 +55,10 @@ class TunnelHealth extends ValueNotifier<TrafficState> {
   Timer? _timer;
   bool get checking => _busy;
   bool get active => _active;
+  int get revision => _revision;
+  // ValueNotifier coalesces identical consecutive results. A recovery decision
+  // needs both rounds, including a second identical failure.
+  void Function(TrafficState state)? onResult;
 
   void watch(bool active) {
     if (_active == active) return;
@@ -119,27 +131,60 @@ class TunnelHealth extends ValueNotifier<TrafficState> {
       var reached = false;
       var dnsFailure = false;
       var fallbackOnly = false;
-      for (final byAddress in [false, true]) {
+      var pathUnavailable = false;
+      var previous = before;
+      for (final target in [
+        'hostname',
+        if (secondary != null) 'secondary',
+        'ipv4',
+      ]) {
         if (stale()) return;
+        final byAddress = target == 'ipv4';
+        if (byAddress && reached) break;
         final clock = Stopwatch()..start();
-        final result = await request(byAddress, stale);
+        final result = target == 'secondary'
+            ? await secondary!(stale)
+            : await request(byAddress, stale);
         if (stale()) return;
+        final elapsed = clock.elapsedMilliseconds;
+        Map<String, Object?> sample = const {};
+        if (requireTunCounters && Diagnostics.enabled) {
+          final checkpoint = await read();
+          if (stale() || !same(checkpoint)) {
+            cause = 'session_changed';
+            return;
+          }
+          sample = _delta(previous, checkpoint!);
+          previous = checkpoint;
+        }
         Diagnostics.event('traffic_request', {
           'id': id,
-          'target': byAddress ? 'ipv4' : 'hostname',
+          'target': target,
           'stage': result.stage,
           'result': result.error ?? 'ok',
           'http': result.http,
-          'ms': clock.elapsedMilliseconds,
+          'ms': elapsed,
+          ...sample,
         });
-        if (result.error == null) {
-          reached = true;
-          fallbackOnly = byAddress;
+        if (result.stage == 'vpn') {
+          pathUnavailable = true;
           break;
         }
-        if (!byAddress) {
-          dnsFailure = result.stage == 'dns';
-          final checkpoint = await read();
+        if (result.error == null &&
+            result.stage == 'complete' &&
+            result.http != null &&
+            result.http! >= 200 &&
+            result.http! < 300) {
+          reached = true;
+          fallbackOnly = byAddress;
+          if (!byAddress) dnsFailure = false;
+          if (target == 'hostname' && secondary != null) continue;
+          break;
+        }
+        if (!byAddress && !reached) {
+          dnsFailure =
+              (target == 'hostname' || dnsFailure) && result.stage == 'dns';
+          final checkpoint = sample.isNotEmpty ? previous : await read();
           if (stale() || !same(checkpoint)) {
             cause = 'session_changed';
             return;
@@ -160,9 +205,17 @@ class TunnelHealth extends ValueNotifier<TrafficState> {
         return;
       }
       counters = _delta(before, after!);
+      if (pathUnavailable) {
+        cause = 'vpn_network_unavailable';
+        return;
+      }
       final flows =
           (counters['tx_delta'] as int? ?? 0) > 0 &&
-          (counters['rx_delta'] as int? ?? 0) > 0;
+          (counters['rx_delta'] as int? ?? 0) > 0 &&
+          (!requireTunCounters ||
+              before['protocol'] != 'VLESS' ||
+              ((counters['tun_tx'] as int? ?? 0) > 0 &&
+                  (counters['tun_rx'] as int? ?? 0) > 0));
       if (!reached) {
         state = TrafficState.noReply;
         cause = flows
@@ -240,14 +293,17 @@ class TunnelHealth extends ValueNotifier<TrafficState> {
         });
         _busy = false;
         value = state;
+        if (!stale()) onResult?.call(state);
         // A second pass catches paths that only carry startup packets.
         // No periodic requests when hidden. Diagnostics adds sparse samples.
         if (state != TrafficState.partial &&
             !stale() &&
-            (_round == 1 ||
+            (periodic ||
+                _round == 1 ||
                 Diagnostics.enabled ||
                 (state != TrafficState.verified && _round < 4))) {
-          final delay = _round == 1 || state != TrafficState.verified
+          final delay =
+              _round == 1 || (state != TrafficState.verified && _round < 4)
               ? const Duration(seconds: 12)
               : const Duration(seconds: 60);
           _timer = Timer(delay, () => unawaited(check()));
@@ -309,16 +365,12 @@ class TunnelHealth extends ValueNotifier<TrafficState> {
     };
   }
 
-  /// A normal request from the iOS app goes through the active system
-  /// routes. The Android app is excluded from its own VPN, so it must never
-  /// use this test. Never dial the same peer with another copy of its keys.
+  /// iOS uses the system routes. Android supplies a Network-bound request.
   static Future<TrafficReply> _request(
     bool byAddress,
     bool Function() stale,
   ) async {
-    final uri = Uri.parse(
-      byAddress ? 'https://1.1.1.1/cdn-cgi/trace' : NodeChooser.probeUrl,
-    );
+    final uri = Uri.parse(byAddress ? addressTarget : NodeChooser.probeUrl);
     const timeout = Duration(seconds: 6);
     final client = HttpClient()..findProxy = (_) => 'DIRECT';
     final clock = Stopwatch()..start();

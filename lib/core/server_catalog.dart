@@ -1189,6 +1189,56 @@ class ServerSelectionController extends ChangeNotifier {
     );
   }
 
+  /// Try one different compatible profile on a failed automatic selection.
+  /// The controller has already stopped the old peer. Do not silently change
+  /// either a hand-picked server or a fixed masking selection.
+  Future<PreparedConnection?> prepareAlternative(
+    String id,
+    bool Function() cancelled,
+  ) async {
+    final server = servers
+        .where((s) => s.id == id && s.connectable)
+        .firstOrNull;
+    final failed = activeMask?.profile;
+    final revision = SettingsStore.maskingChanges.value;
+    final network = NetworkMonitor.instance.revision;
+    bool stale() =>
+        cancelled() ||
+        !isAutomatic ||
+        active?.id != id ||
+        !SettingsStore.currentMasking.autoEnabled ||
+        SettingsStore.maskingChanges.value != revision ||
+        NetworkMonitor.instance.revision != network;
+    if (server == null || failed == null || stale()) return null;
+    final options = await profilesFor(server);
+    final next = options.profiles
+        .where((p) => p.transport == failed.transport && p.id != failed.id)
+        .firstOrNull;
+    if (next == null || stale()) return null;
+    MaskAttempt? trial;
+    final latency = await _measureOnce(
+      server,
+      search: MaskSearch.connect,
+      exact: next,
+      cancelled: stale,
+      onAttempt: (step) => trial = step,
+    );
+    if (stale()) return null;
+    Diagnostics.event('recovery_profile', {
+      'previous': failed.id,
+      'profile': next.id,
+      'result': latency == null ? 'failed' : 'ok',
+    });
+    if (latency == null || trial?.profile?.id != next.id) return null;
+    await catalog.activate(server);
+    if (stale()) return null;
+    activeMask = trial;
+    _recordLatency(server.id, latency);
+    active = servers.where((s) => s.id == id).firstOrNull ?? server;
+    notifyListeners();
+    return PreparedConnection.ready(id, retryable: true, latencyMs: latency);
+  }
+
   /// Decides what the next connection goes through and makes it the active
   /// configuration. The [TunnelController] calls this before every attempt.
   ///

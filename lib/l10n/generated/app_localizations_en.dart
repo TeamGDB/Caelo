@@ -575,14 +575,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Off by default. Logs stay on this device. Exports contain server names, profiles, network type and traffic counters. Keys, addresses and links are hidden.';
 
   @override
-  String get trafficChecking => 'Checking…';
+  String get trafficChecking => 'Checking internet access';
 
   @override
   String get trafficVerified => 'Internet access through the VPN verified';
 
   @override
   String get trafficNoReply =>
-      'VPN is active, but the test sites did not respond.';
+      'Internet access could not be confirmed. VPN traffic checks failed.';
 
   @override
   String get trafficNotVerified =>
@@ -765,7 +765,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connectionLost =>
-      'The server stopped answering, and no other one did either.';
+      'The server stopped responding. Check your connection or choose another server.';
 
   @override
   String get serverMaintenance => 'Under maintenance';

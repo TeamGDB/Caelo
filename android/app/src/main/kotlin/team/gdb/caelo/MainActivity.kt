@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.util.Log
@@ -103,24 +104,15 @@ class MainActivity : FlutterActivity() {
             "establish" -> establish(call, result)
             "canExcludeRoutes" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
 
-            // Advisory, and never fatal. Either descriptor may be absent on a
-            // device without that address family, and protect can refuse for
-            // reasons that do not stop the tunnel working -- the app already
-            // excludes itself from its own routes, which is what actually
-            // keeps the encrypted packets out of the tunnel they belong to.
-            // The reference Android client ignores this result entirely.
-            "protect" -> {
-                val service = CaeloVpnService.current()
-                val protectedCount = (call.arguments as? List<*> ?: emptyList<Any>())
-                    .mapNotNull { it as? Int }
-                    .filter { it >= 0 }
-                    .count { service?.protectSocket(it) == true }
-
-                if (service == null || protectedCount == 0) {
-                    Log.w(TAG, "no tunnel socket was excluded from the tunnel's own routes")
-                }
-                result.success(protectedCount)
+            "trafficCheck" -> {
+                val url = call.arguments as? String ?: return result.error("check", "missing target", null)
+                val manager = getSystemService(ConnectivityManager::class.java)
+                Thread({
+                    val reply = VpnTrafficCheck.run(manager, url)
+                    runOnUiThread { result.success(reply) }
+                }, "CaeloTrafficCheck").start()
             }
+            "splitActive" -> result.success(CaeloVpnService.current()?.split == true)
 
             "stop" -> {
                 startService(
@@ -159,7 +151,15 @@ class MainActivity : FlutterActivity() {
                     result.error("establish", "the tunnel service did not bind", null)
                     return
                 }
-                val attempt = service.beginAttempt()
+                val attempt = try {
+                    service.beginAttempt(call.hasArgument("excluded"))
+                } catch (_: LinkageError) {
+                    result.error("establish", "missing VPN socket protection", null)
+                    return
+                } catch (_: Exception) {
+                    result.error("establish", "VPN socket protection unavailable", null)
+                    return
+                }
                 // Building a list with thousands of routes can take seconds.
                 // Do not block activity events or the VPN revocation callback.
                 Thread({

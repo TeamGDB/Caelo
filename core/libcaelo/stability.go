@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/TeamGDB/Caelo/core/internal/diag"
 	"github.com/TeamGDB/Caelo/core/internal/probe"
 )
 
@@ -33,6 +34,7 @@ func caelo_measure_stability(configText, url *C.char, timeoutMs C.int, token C.l
 	result, err := probe.RunStable(ctx, C.GoString(configText), probe.Options{
 		URL:            C.GoString(url),
 		Timeout:        time.Duration(timeoutMs) * time.Millisecond,
+		Verbose:        diag.Verbose(),
 		MeasureLatency: true,
 	}, func(n int) { job.completed.Store(int32(n)) })
 	if err != nil {

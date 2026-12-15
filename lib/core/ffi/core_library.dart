@@ -607,15 +607,21 @@ abstract final class CoreLibrary {
   }
 
   /// What the hosted tunnel reports, including `handshake_unix`.
-  static Future<Map<String, dynamic>> statusFd() {
+  static Future<Map<String, dynamic>> statusFd() =>
+      _readHosted('caelo_status_fd');
+
+  static Future<Map<String, dynamic>> diagnosticsFd() =>
+      _readHosted('caelo_diagnostics_fd');
+  static Future<Map<String, dynamic>> checkProxyFd() =>
+      _readHosted('caelo_check_proxy_fd');
+
+  static Future<Map<String, dynamic>> _readHosted(String symbol) {
     return Isolate.run(() {
       final library = _open();
       return _require(
         _consume(
           library,
-          library.lookupFunction<_StringNative, _StringNative>(
-            'caelo_status_fd',
-          )(),
+          library.lookupFunction<_StringNative, _StringNative>(symbol)(),
         ),
       );
     });

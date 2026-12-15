@@ -54,8 +54,11 @@ func (c *Config) configureStartup(s zapret2.Selection, legacy bool) error {
 }
 
 // WrapBind adapts AWG's [signatures, junk, initiation] batch to a transport
-// plan. The host retains its raw socket for Android's VpnService.protect.
+// plan. Protect the outer socket before the first handshake is sent.
 func (c *Config) WrapBind(raw conn.Bind) conn.Bind {
+	if ProtectSocket != nil {
+		raw = &protectedBind{Bind: raw, protect: ProtectSocket}
+	}
 	if c.startup == nil {
 		return raw
 	}

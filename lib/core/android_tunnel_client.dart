@@ -8,9 +8,11 @@ import 'access_network.dart';
 import 'config_store.dart';
 import 'diagnostics.dart';
 import 'handshake_watchdog.dart';
+import 'node_chooser.dart';
 import 'ffi/core_library.dart';
 import 'split_tunnel.dart';
 import 'tunnel.dart';
+import 'tunnel_health.dart';
 
 /// A [TunnelClient] that routes the whole device through the tunnel.
 ///
@@ -29,6 +31,42 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
   }
 
   static const _channel = MethodChannel('team.gdb.caelo/vpn');
+
+  static TunnelHealth deviceHealth() => TunnelHealth(
+    read: () async {
+      final status = await CoreLibrary.diagnosticsFd();
+      if (await _channel.invokeMethod<bool>('splitActive') == true) {
+        status['full_ipv4'] = false;
+      }
+      return status;
+    },
+    checkProxy: CoreLibrary.checkProxyFd,
+    request: (byAddress, _) =>
+        _check(byAddress ? TunnelHealth.addressTarget : NodeChooser.probeUrl),
+    secondary: (_) => _check(TunnelHealth.secondaryTarget),
+    requireTunCounters: true,
+    periodic: true,
+  );
+
+  static Future<TrafficReply> _check(String url) async {
+    try {
+      final response = await _channel
+          .invokeMapMethod<String, dynamic>('trafficCheck', url)
+          .timeout(const Duration(seconds: 8));
+      if (response != null) {
+        return (
+          stage: response['stage'] as String,
+          error: response['error'] as String?,
+          http: response['http'] as int?,
+        );
+      }
+    } on TimeoutException {
+      return (stage: 'request', error: 'timeout', http: null);
+    } on Object {
+      // Do not export native exceptions, which may contain a destination.
+    }
+    return (stage: 'vpn', error: 'unavailable', http: null);
+  }
 
   /// How long a freshly raised tunnel has to reach its server.
   static const handshakeTimeout = Duration(seconds: 10);
@@ -202,22 +240,6 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
         _attaching = null;
       }
       if (cancelled()) return;
-
-      // Belt to the braces of excluding this app from its own routes, and
-      // advisory for the same reason: a device that refuses it still has a
-      // working tunnel. Letting it fail the connection is what made every
-      // failure here look identical.
-      try {
-        await _channel.invokeMethod<int>(
-          'protect',
-          await CoreLibrary.socketFds(),
-        );
-      } on Object catch (error) {
-        Diagnostics.record(
-          'could not protect the tunnel sockets',
-          error: error,
-        );
-      }
 
       // The descriptor being adopted says nothing about the far end. Only a
       // completed handshake does, and a tunnel that never completes one must

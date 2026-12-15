@@ -30,6 +30,9 @@ import android.util.Log
 class CaeloVpnService : VpnService() {
 
     companion object {
+        init {
+            System.loadLibrary("caelo")
+        }
         private const val TAG = "CaeloVpnService"
         private const val CHANNEL_ID = "caelo.tunnel"
         private const val NOTIFICATION_ID = 1
@@ -51,6 +54,10 @@ class CaeloVpnService : VpnService() {
     }
 
     @Volatile private var generation = 0L
+    val session get() = generation
+    @Volatile var split = false
+        private set
+    private external fun registerProtector(active: Boolean): Boolean
 
     /** Handed to whoever binds, so the activity can drive this directly. */
     inner class LocalBinder : Binder() {
@@ -136,14 +143,6 @@ class CaeloVpnService : VpnService() {
             builder.addDnsServer(server)
         }
 
-        // Caelo must not tunnel its own traffic. Without this the app's own
-        // requests would be routed into the tunnel it is trying to establish.
-        try {
-            builder.addDisallowedApplication(packageName)
-        } catch (error: Exception) {
-            Log.w(TAG, "could not exclude Caelo from its own tunnel", error)
-        }
-
         builder.setConfigureIntent(
             PendingIntent.getActivity(
                 this,
@@ -168,9 +167,6 @@ class CaeloVpnService : VpnService() {
         }
     }
 
-    /** Excludes a socket from the tunnel's own routing. */
-    fun protectSocket(fd: Int): Boolean = fd >= 0 && protect(fd)
-
     /**
      * Called when the system takes the tunnel away — another VPN started, or
      * the user revoked permission. The core keeps running on a descriptor that
@@ -185,13 +181,16 @@ class CaeloVpnService : VpnService() {
 
     override fun onDestroy() {
         teardown()
+        registerProtector(false)
         instance = null
         super.onDestroy()
     }
 
     @Synchronized
-    fun beginAttempt(): Long {
+    fun beginAttempt(useSplit: Boolean): Long {
+        check(registerProtector(true))
         teardown()
+        split = useSplit
         return generation
     }
 
