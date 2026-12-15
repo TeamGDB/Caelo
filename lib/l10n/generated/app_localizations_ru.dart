@@ -453,9 +453,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get trafficChecking => 'Проверка…';
 
   @override
-  String get vpnActive => 'VPN активен';
-
-  @override
   String get trafficVerified => 'Интернет через VPN проверен';
 
   @override

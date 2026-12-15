@@ -40,8 +40,7 @@ class HomeScreen extends StatelessWidget {
       TunnelPhase.connecting => l10n.statusConnecting,
       // The button describes the system VPN. A foreground reachability
       // check can change the note below it without suggesting a restart.
-      TunnelPhase.connected =>
-        controller.health == null ? l10n.statusConnected : l10n.vpnActive,
+      TunnelPhase.connected => l10n.statusConnected,
       TunnelPhase.disconnecting => l10n.statusDisconnecting,
       TunnelPhase.failed =>
         status.failure == TunnelFailure.packetTransportStopped

@@ -144,6 +144,14 @@ class _PowerButtonState extends State<PowerButton>
     final diameter = (shortestSide * 0.68).clamp(220.0, 268.0).toDouble();
     final content = _content(palette);
     final labelContent = _labelContent(palette);
+    final labelSize = (diameter * 0.1).clamp(21.0, 26.0).toDouble();
+    final labelWidth = diameter * 0.76;
+    // Let multi-word errors wrap at the same word boundaries at larger
+    // text sizes. Keep single-word states intact when scaling down.
+    final scaledSize = MediaQuery.textScalerOf(context).scale(labelSize);
+    final wrapWidth = widget.label.contains(' ')
+        ? labelWidth * scaledSize / labelSize
+        : double.infinity;
 
     return Semantics(
       button: true,
@@ -240,19 +248,26 @@ class _PowerButtonState extends State<PowerButton>
                     color: content,
                   ),
                   SizedBox(height: diameter * 0.07),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: diameter * 0.12),
-                    child: Text(
-                      widget.label,
-                      maxLines: 2,
-                      textAlign: TextAlign.center,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: labelContent,
-                        fontSize: (diameter * 0.1).clamp(21.0, 26.0).toDouble(),
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: labelWidth,
+                      maxHeight: diameter * 0.26,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: wrapWidth),
+                        child: Text(
+                          widget.label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: labelContent,
+                            fontSize: labelSize,
+                            height: 1.1,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
                       ),
                     ),
                   ),

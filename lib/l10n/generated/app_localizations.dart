@@ -908,12 +908,6 @@ abstract class AppLocalizations {
   /// **'Checking…'**
   String get trafficChecking;
 
-  /// No description provided for @vpnActive.
-  ///
-  /// In en, this message translates to:
-  /// **'VPN active'**
-  String get vpnActive;
-
   /// No description provided for @trafficVerified.
   ///
   /// In en, this message translates to:

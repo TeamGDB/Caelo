@@ -791,7 +791,7 @@ void main() {
       void expectActive() {
         expect(tester.widget<PowerButton>(power).phase, TunnelPhase.connected);
         expect(tester.getCenter(power), center);
-        expect(find.text('VPN активен'), findsOneWidget);
+        expect(find.text('Подключено'), findsOneWidget);
         expect(find.text('Проверка…'), findsNothing);
         expect(client.calls, isEmpty);
       }
@@ -887,15 +887,49 @@ void main() {
     tester,
   ) async {
     await pumpHome(tester, locale: const Locale('en'));
-    final power = find.text('Connect');
+    final power = find.byType(PowerButton);
     final before = tester.getCenter(power);
+    final labelCenter = tester.getCenter(find.text('Connect'));
 
     client.emit(
       const TunnelStatus(phase: TunnelPhase.connected, node: 'Helsinki 1'),
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(tester.getCenter(find.text('Connected')), before);
+    expect(tester.getCenter(power), before);
+    expect(
+      tester.getCenter(find.text('Connected')),
+      offsetMoreOrLessEquals(labelCenter),
+    );
+  });
+
+  testWidgets('Russian power labels fit without ellipses at large text sizes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpHome(tester, locale: const Locale('ru'));
+    final power = find.byType(PowerButton);
+    for (final (phase, expected) in const [
+      (TunnelPhase.disconnected, 'Подключить'),
+      (TunnelPhase.connecting, 'Подключение'),
+      (TunnelPhase.connected, 'Подключено'),
+      (TunnelPhase.disconnecting, 'Отключение'),
+      (TunnelPhase.failed, 'Не удалось подключиться'),
+    ]) {
+      client.emit(TunnelStatus(phase: phase));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final label = find.descendant(of: power, matching: find.text(expected));
+      expect(label, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(label);
+      expect(paragraph.overflow, isNot(TextOverflow.ellipsis));
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('fits the compact reference viewport in Russian', (tester) async {

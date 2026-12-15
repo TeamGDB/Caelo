@@ -454,9 +454,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get trafficChecking => 'Checking…';
 
   @override
-  String get vpnActive => 'VPN active';
-
-  @override
   String get trafficVerified => 'Internet access through the VPN verified';
 
   @override

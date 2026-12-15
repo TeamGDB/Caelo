@@ -317,7 +317,6 @@
   },
   "diagnosticLogNote": "Off by default. Logs stay on this device. Exports contain server names, profiles, network type and traffic counters. Keys, addresses and links are hidden.",
   "trafficChecking": "Checking…",
-  "vpnActive": "VPN active",
   "trafficVerified": "Internet access through the VPN verified",
   "trafficNoReply": "VPN is active, but the test sites did not respond.",
   "trafficNotVerified": "VPN is active. Traffic through the tunnel has not been confirmed.",
