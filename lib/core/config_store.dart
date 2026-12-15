@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'app_storage.dart';
+import 'mask_picker.dart';
+import 'settings_store.dart';
 
 @immutable
 class StoredConfig {
@@ -120,6 +122,15 @@ abstract final class ConfigStore {
     return text.trim().isEmpty ? null : text;
   }
 
+  /// Always decorate runtime copies, never the subscription or import.
+  static Future<String> forConnection(String text) async =>
+      MaskPicker.local.forConnection(text, await SettingsStore.masking());
+
+  static Future<String?> readForConnection() async {
+    final text = await read();
+    return text == null ? null : await forConnection(text);
+  }
+
   static Future<String?> readById(String id) async {
     final file = await _configFile(id);
     if (!await file.exists()) return null;
@@ -223,6 +234,7 @@ abstract final class ConfigStore {
   /// Removes every configuration, the active subscription node and the
   /// selection. For forgetting an account.
   static Future<void> clearAll() async {
+    await MaskPicker.local.history.clear();
     final index = await _loadIndex();
     for (final config in index.configs) {
       final file = await _configFile(config.id);

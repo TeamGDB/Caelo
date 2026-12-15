@@ -15,6 +15,8 @@ These are consumed as ordinary dependencies, not copied into this tree.
 | --- | --- | --- | --- |
 | [Xray-core](https://github.com/XTLS/Xray-core) | MPL-2.0 | v26.11.9 | VLESS (REALITY, TLS, Vision, XHTTP) and its TUN input, imported as a Go module by the core and used as published. MPL-2.0 is file-level copyleft compatible with GPL-3.0: its files stay under MPL in a larger GPL work. Updated with `scripts/update-xray.sh`. |
 | [amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) | MIT | v3.1.20260814 | The AmneziaWG implementation, used as published. |
+| [GopherLua](https://github.com/yuin/gopher-lua) | MIT | v1.1.2 | Runs bundled datagram and stream functions shared by the application and diagnostic command. |
+| [crypto](https://github.com/dart-lang/core/tree/main/pkgs/crypto) | BSD-3-Clause | 3.0.7 | SHA-256 digests for the local masking profile history. |
 | [wireguard-go](https://git.zx2c4.com/wireguard-go/) | MIT | via `amneziawg-go` | Upstream of `amneziawg-go`; its copyright notices travel with that dependency. |
 | [file_selector](https://github.com/flutter/packages/tree/main/packages/file_selector/file_selector) | BSD-3-Clause | 1.1.0 | Used as published to open the operating system file picker for local `.conf` import. |
 | [device_info_plus](https://github.com/fluttercommunity/plus_plugins/tree/main/packages/device_info_plus/device_info_plus) | BSD-3-Clause | 13.3.0 | Used as published to read the device's own name and OS version for the subscription's list of devices. |
@@ -31,6 +33,7 @@ note in the README for why the alternative was rejected.
 
 | What | From | License | Where |
 | --- | --- | --- | --- |
+| Datagram and stream functions, Lua helpers and four packet samples | [bol-van/zapret2 v1.0.9](https://github.com/bol-van/zapret2/tree/7ed891086e276c9b749825d4d4b4d4e23180a593) | MIT, © 2016–2026 bol-van | [functions and samples](core/internal/zapret2/zapret2/), [source notes](core/ATTRIBUTION.md#zapret2) |
 | The declarations of `ctl_info`, `sockaddr_ctl` and `CTLIOCGINFO`, and the approach of locating the tunnel's descriptor by scanning for a utun control socket | [wireguard-apple](https://github.com/WireGuard/wireguard-apple) | MIT | `ios/CaeloPacketTunnel/CaeloPacketTunnel-Bridging-Header.h`, `PacketTunnelProvider.swift` |
 | Flag glyphs: the regional-indicator part of the Twemoji Mozilla font (`Twemoji.Mozilla.ttf`, release v0.7.0), cut with `pyftsubset` to U+1F1E6–U+1F1FF and the ligatures that join them (#168) | [twemoji-colr](https://github.com/mozilla/twemoji-colr), artwork from [Twemoji](https://github.com/twitter/twemoji) © Twitter, Inc and other contributors | Artwork CC-BY-4.0; the font build Apache-2.0 | `assets/fonts/CaeloFlags.ttf`, see `assets/fonts/README.md` |
 

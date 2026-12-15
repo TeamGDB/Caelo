@@ -1,5 +1,12 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:caelo/core/apple_tunnel_client.dart';
+import 'package:caelo/core/app_storage.dart';
+import 'package:caelo/core/config_store.dart';
+import 'package:caelo/core/settings_store.dart';
 import 'package:caelo/core/tunnel.dart';
+import 'package:caelo/core/tunnel_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,6 +17,124 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  Future<void> status(String value) => messenger.handlePlatformMessage(
+    channel.name,
+    const StandardMethodCodec().encodeMethodCall(MethodCall('status', value)),
+    (_) {},
+  );
+
+  for (final scenario in ['success', 'failed', 'stop']) {
+    test('live XHTTP check uses the selected profile on $scenario', () async {
+      final requested = Completer<void>();
+      late Object? request;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isRunning') return false;
+        if (call.method == 'connect') {
+          request = call.arguments;
+          requested.complete();
+        }
+        return null;
+      });
+      var saved = 0;
+      var retries = 0;
+      const config = 'caelo-mask/1 off tcp-split\nvless://fixture';
+      final controller = TunnelController(
+        AppleTunnelClient(),
+        isConfigured: () async => true,
+        prepare: (_, _) async => PreparedConnection.ready(
+          'pinned',
+          live: (
+            config: config,
+            extended: true,
+            remember: () async {
+              saved++;
+            },
+            remaining: () async {
+              retries++;
+              return const PreparedConnection.failed(
+                TunnelFailure.startupUnconfirmed,
+              );
+            },
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+      final outcome = controller.toggle();
+      await requested.future.timeout(const Duration(seconds: 2));
+      expect(request, {'config': config, 'extended': true});
+      expect(controller.value.phase, TunnelPhase.connecting);
+      if (scenario == 'stop') {
+        await controller.toggle();
+        await status('disconnected');
+      } else {
+        await status(scenario == 'success' ? 'connected' : 'startupFailed');
+      }
+      await outcome;
+      expect(saved, scenario == 'success' ? 1 : 0);
+      expect(retries, scenario == 'failed' ? 1 : 0);
+      if (scenario == 'failed') {
+        expect(controller.value.failure, TunnelFailure.startupUnconfirmed);
+      }
+    });
+  }
+
+  for (final scenario in ['manual', 'automatic', 'stop', 'settings']) {
+    test('Apple handles a late startup result for $scenario', () async {
+      final directory = await Directory.systemTemp.createTemp('caelo-start-');
+      AppStorage.testDirectory = directory;
+      SettingsStore.forgetCache();
+      addTearDown(() async {
+        SettingsStore.forgetCache();
+        AppStorage.testDirectory = null;
+        await directory.delete(recursive: true);
+      });
+      await ConfigStore.create('local', 'vless://fixture');
+      final starts = [Completer<void>(), Completer<void>()];
+      var attempts = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isRunning') return false;
+        if (call.method == 'connect') starts[attempts++].complete();
+        return null;
+      });
+      final client = AppleTunnelClient();
+      final controller = TunnelController(
+        client,
+        isConfigured: () async => true,
+        prepare: (tried, _) async => PreparedConnection.ready(
+          tried.isEmpty ? 'first' : 'next',
+          retryable: scenario != 'manual',
+        ),
+      );
+      addTearDown(controller.dispose);
+      final result = controller.toggle();
+      await starts.first.future.timeout(const Duration(seconds: 2));
+      await status('connecting');
+      if (scenario == 'stop') await controller.toggle();
+      await status('disconnecting');
+      if (scenario == 'stop' || scenario == 'settings') {
+        await status('disconnected');
+        await result;
+        expect(controller.value.phase, TunnelPhase.disconnected);
+        expect(attempts, 1);
+        return;
+      }
+      await status('startupFailed');
+      if (scenario == 'automatic') {
+        await starts.last.future.timeout(const Duration(seconds: 2));
+        await status('connected');
+        await result;
+        expect(controller.value.phase, TunnelPhase.connected);
+        expect(attempts, 2);
+      } else {
+        await result;
+        await status('disconnected');
+        expect(controller.value.phase, TunnelPhase.failed);
+        expect(controller.value.failure, TunnelFailure.startupUnconfirmed);
+        expect(attempts, 1);
+      }
+    });
+  }
 
   test(
     'Apple export keeps live failure and packet counters from the host',
@@ -40,6 +165,22 @@ void main() {
       expect(calls, ['clearLog']);
     },
   );
+
+  test('an iOS reassertion does not issue another connect command', () async {
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return call.method == 'isRunning' ? true : null;
+    });
+    final client = AppleTunnelClient();
+    addTearDown(client.dispose);
+    await Future<void>.delayed(Duration.zero);
+    await status('reasserting');
+    expect(client.current.phase, TunnelPhase.connecting);
+    await status('connected');
+    expect(client.current.phase, TunnelPhase.connected);
+    expect(calls, ['isRunning']);
+  });
 
   test('old or unavailable hosts remain compatible', () async {
     messenger.setMockMethodCallHandler(

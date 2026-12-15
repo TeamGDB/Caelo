@@ -87,6 +87,8 @@ type Server struct {
 
 // Options change where a server listens and where it sends traffic.
 type Options struct {
+	// HTTP3 uses an ephemeral QUIC listener only for local TLS/XHTTP tests.
+	HTTP3 bool
 	// Listen is the address the VLESS server listens on; 127.0.0.1 if empty.
 	Listen string
 	// Redirect sends everything the server carries to the web server behind
@@ -172,6 +174,10 @@ func StartWith(t testing.TB, variant Variant, opts Options) *Server {
 		if variant.Transport == "xhttp" {
 			query.Set("host", ServerName)
 			query.Set("alpn", "h2,http/1.1")
+			if opts.HTTP3 {
+				query.Set("alpn", "h3")
+				stream["tlsSettings"].(map[string]any)["alpn"] = []string{"h3"}
+			}
 		}
 	}
 
@@ -199,7 +205,9 @@ func StartWith(t testing.TB, variant Variant, opts Options) *Server {
 
 	server.Link = fmt.Sprintf("vless://%s@127.0.0.1:%d?%s#%s", UUID, port, query.Encode(),
 		url.PathEscape(variant.Security+" "+variant.Transport))
-	waitListening(t, port)
+	if !opts.HTTP3 {
+		waitListening(t, port)
+	}
 	return server
 }
 

@@ -59,15 +59,15 @@ void main() {
   test('a server added in the panel arrives although the version did not '
       'change (#145)', () async {
     await stored();
-    offered.add({'id': 'fi-pine', 'name': 'fi-pine', 'ready': false});
+    offered.add({'id': 'new-node', 'name': 'new-node', 'ready': false});
 
     final after = (await SubscriptionFetcher.refreshDue()).single;
 
-    expect(after.available.map((s) => s.id), ['buran', 'fi-pine']);
+    expect(after.available.map((s) => s.id), ['buran', 'new-node']);
     SubscriptionStore.forget();
     expect(
       (await SubscriptionStore.all()).single.available.map((s) => s.id),
-      contains('fi-pine'),
+      contains('new-node'),
       reason: 'and it is kept',
     );
   });

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -15,6 +16,12 @@ typedef _ProbeNative =
 typedef _VerifyNative =
     Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>);
 typedef _Probe = Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, int);
+typedef _StabilityNative =
+    Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Int32, Int64);
+typedef _Stability =
+    Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, int, int);
+typedef _ProgressNative = Int32 Function(Int64, Int32);
+typedef _Progress = int Function(int, int);
 typedef _SetFlagNative = Pointer<Utf8> Function(Int32);
 typedef _SetFlag = Pointer<Utf8> Function(int);
 typedef _Check = Pointer<Utf8> Function(Pointer<Utf8>, int);
@@ -365,6 +372,63 @@ abstract final class CoreLibrary {
     });
   }
 
+  static int _nextStabilityToken = 0;
+
+  /// The worker owns the tunnel until the native call returns. Polling on
+  /// the UI isolate only reads a counter or signals context cancellation.
+  static Future<Map<String, dynamic>> measureStability(
+    String configText, {
+    required String url,
+    required Duration timeout,
+    required bool Function() cancelled,
+    required void Function(int) onProgress,
+  }) async {
+    final poll = _open().lookupFunction<_ProgressNative, _Progress>(
+      'caelo_stability_progress',
+    );
+    final token = ++_nextStabilityToken;
+    var completed = 0;
+    final timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      final stop = cancelled();
+      final count = poll(token, stop ? 1 : 0);
+      if (!stop && count > completed) {
+        completed = count;
+        onProgress(count);
+      }
+    });
+    try {
+      return await _runStability(
+        configText,
+        url,
+        timeout.inMilliseconds,
+        token,
+      );
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  // Keep the timer and UI callbacks out of the isolate's captured state.
+  static Future<Map<String, dynamic>> _runStability(
+    String configText,
+    String url,
+    int timeoutMs,
+    int token,
+  ) => Isolate.run(() {
+    final library = _open();
+    final config = configText.toNativeUtf8();
+    final target = url.toNativeUtf8();
+    try {
+      final run = library.lookupFunction<_StabilityNative, _Stability>(
+        'caelo_measure_stability',
+      );
+      return _require(_consume(library, run(config, target, timeoutMs, token)));
+    } finally {
+      malloc.free(config);
+      malloc.free(target);
+    }
+  });
+
   /// Whether a downloaded file was signed by one of the keys this build trusts.
   ///
   /// Throws [CoreFailure] when it was not, and the message deliberately does not
@@ -468,20 +532,34 @@ abstract final class CoreLibrary {
   /// Android calls the tunnel up the moment the descriptor is adopted, which is
   /// before a single packet has reached the server. Saying "connected" then is
   /// saying it over a tunnel that may never carry anything.
-  static Future<bool> waitHandshakeFd(Duration timeout) async {
+  static Future<bool> waitHandshakeFd(
+    Duration timeout, {
+    bool extended = false,
+  }) async {
+    final result = await _waitForProof(
+      extended ? 'caelo_wait_stable_proxy_fd' : 'caelo_wait_handshake_fd',
+      timeout,
+    );
+    return result['handshake'] == true;
+  }
+
+  static Future<Map<String, dynamic>> checkStable(Duration timeout) =>
+      _waitForProof('caelo_check_stable', timeout);
+
+  static Future<Map<String, dynamic>> _waitForProof(
+    String symbol,
+    Duration timeout,
+  ) {
     final timeoutMs = timeout.inMilliseconds;
-    final result = await Isolate.run(() {
+    return Isolate.run(() {
       final library = _open();
       return _require(
         _consume(
           library,
-          library.lookupFunction<_WaitNative, _Wait>('caelo_wait_handshake_fd')(
-            timeoutMs,
-          ),
+          library.lookupFunction<_WaitNative, _Wait>(symbol)(timeoutMs),
         ),
       );
     });
-    return result['handshake'] == true;
   }
 
   /// The sockets carrying tunnel traffic, for the platform to exclude from its

@@ -24,6 +24,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 )
 
 // AmneziaWG is the protocol nothing registers: the one the core was built
@@ -89,11 +91,19 @@ type Preparer interface {
 	Prepare(context.Context) (Config, error)
 }
 
+// Maskable is implemented by transports that can apply local profiles.
+// The returned configuration must retain its selection through Pin,
+// Prepare, Dial, Attach and Create without changing any other connection.
+type Maskable interface {
+	WithMask(zapret2.Selection) (Config, error)
+}
+
 // Description is what a host builds its device from, and what is shown.
 type Description struct {
 	// IPv6Available — результат проверки выхода; nil означает, что проверки не было.
 	IPv6Available *bool  `json:"ipv6_available,omitempty"`
 	Protocol      string `json:"protocol"`
+	MaskProfile   string `json:"mask_profile,omitempty"`
 	// Variant is the kind of connection, as capabilities spell it.
 	Variant string `json:"variant,omitempty"`
 	// Label is what to show a person: "VLESS".
@@ -113,6 +123,13 @@ type Description struct {
 	// Obfuscated is AmneziaWG's word, kept so that a host reading it from
 	// either protocol gets an answer.
 	Obfuscated bool `json:"obfuscated"`
+}
+
+// The verifier receives only the outbound already attached to the VPN.
+type ProxyDial = func(context.Context, string, string) (net.Conn, error)
+type StartupVerifier = func(context.Context, ProxyDial) bool
+type VerifiableTunnel interface {
+	VerifyStartup(time.Duration, StartupVerifier) bool
 }
 
 // Dialer carries this process's own connections through a node.
@@ -142,6 +159,19 @@ type TunnelDiagnostics struct {
 
 type DiagnosticTunnel interface {
 	Diagnostics() TunnelDiagnostics
+}
+
+// PathCheck is evidence from the running proxy only. It cannot certify
+// the system's ingress path. Never expose target addresses or response data.
+type PathCheck struct {
+	Stage   string `json:"stage"`
+	Result  string `json:"result"`
+	HTTP    int    `json:"http,omitempty"`
+	Elapsed int64  `json:"elapsed_ms"`
+}
+
+type PathChecker interface {
+	CheckProxyPath(context.Context) PathCheck
 }
 
 var (
@@ -182,11 +212,22 @@ var ErrNotClaimed = errors.New("no registered protocol claims this configuration
 
 // Parse reads text with whichever protocol claims it.
 func Parse(text string) (Config, error) {
+	text, selection, err := zapret2.Unwrap(text)
+	if err != nil {
+		return nil, err
+	}
 	p, ok := Find(text)
 	if !ok {
 		return nil, ErrNotClaimed
 	}
-	return p.Parse(text)
+	cfg, err := p.Parse(text)
+	if err != nil || selection == (zapret2.Selection{}) {
+		return cfg, err
+	}
+	if masked, ok := cfg.(Maskable); ok {
+		return masked.WithMask(selection)
+	}
+	return nil, zapret2.ErrProfile
 }
 
 // All lists the registered protocols, by name.

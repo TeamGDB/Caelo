@@ -26,9 +26,19 @@ var ipv6Targets = []ipv6Target{
 	{"[2001:4860:4860::8888]:443", "dns.google"},
 }
 
+// Capture both families up front and let the guard reject IPv6 until the
+// live proxy proves its exit supports it. XHTTP keeps that proxy's pool.
+func (c *config) liveStartup(platformName string) bool {
+	return !c.ipv6Checked && c.link.maskID != "" &&
+		(platformName == "ios" || (platformName == "android" && c.link.Transport == TransportXHTTP))
+}
+
 func (c *config) Prepare(ctx context.Context) (protocol.Config, error) {
 	if runtime.GOOS == "ios" {
 		debug.SetMemoryLimit(iosMemoryLimit)
+	}
+	if c.liveStartup(runtime.GOOS) {
+		return c, ctx.Err()
 	}
 	return c.prepareIPv6(ctx, ipv6Targets, nil, options{address: c.address})
 }

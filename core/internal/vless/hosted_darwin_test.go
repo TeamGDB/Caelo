@@ -13,8 +13,48 @@ import (
 	"time"
 
 	"github.com/TeamGDB/Caelo/core/internal/vless/vlesstest"
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 )
+
+// A warm probe gets a full response. The separate system instance still
+// receives bytes, but the loopback exit sends plain HTTP instead of TLS.
+// A downlink counter alone must never pass the masked iOS startup proof.
+func TestMaskedXHTTPStartupRejectsUnconfirmedDownlink(t *testing.T) {
+	server := vlesstest.StartWith(t, vlesstest.RealityXHTTP, vlesstest.Options{Redirect: true})
+	link, err := Parse(server.Link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	masked, err := (&config{link: link}).WithMask(zapret2.Selection{TCP: "tcp-sni-boundaries"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := start(masked.(*config).link, options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer warm.Close()
+		if fetchThrough(t, warm, server.URL) != vlesstest.Body {
+			t.Fatal("warm test failed")
+		}
+	}()
+	_, tun := socketFiles(t)
+	tunnel, err := masked.Attach(int(tun.Fd()), TunnelMTU)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tunnel.Close()
+	hosted := tunnel.(*guardedTunnel)
+	hosted.deferredIPv6 = true // exercise the iOS branch on a Darwin test FD
+	if hosted.WaitAlive(5 * time.Second) {
+		t.Fatal("accepted bytes without confirmed HTTPS")
+	}
+	if hosted.Diagnostics().Counters["outbound_downlink_bytes"] == 0 {
+		t.Fatal("the test must actually receive an invalid answer")
+	}
+}
 
 // Полный путь системного клиента через переданный FD без интерфейсов и
 // маршрутов macOS: сетевой стек клиента и utun живут только внутри теста.

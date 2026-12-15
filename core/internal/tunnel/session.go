@@ -92,7 +92,7 @@ func (s *Session) Connect(configText string) (*Info, error) {
 		return nil, fmt.Errorf("creating netstack device: %w", err)
 	}
 
-	dev := device.NewDevice(tun, conn.NewDefaultBind(), diag.DeviceLogger())
+	dev := device.NewDevice(tun, cfg.WrapBind(conn.NewDefaultBind()), diag.DeviceLogger())
 
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
 		dev.Close()
@@ -171,6 +171,32 @@ type Reachability struct {
 	Address   string `json:"address"`
 	Status    string `json:"status"`
 	ElapsedMs int64  `json:"elapsed_ms"`
+}
+
+// CheckStable verifies the already-connected proxy. Disconnect or replacing
+// the node cancels the verifier and invalidates a late result.
+func (s *Session) CheckStable(timeout time.Duration) (*Reachability, error) {
+	s.mu.Lock()
+	verifier, ok := s.dialer.(protocol.VerifiableTunnel)
+	started := s.upSince
+	s.mu.Unlock()
+	if !ok {
+		return nil, ErrNotConnected
+	}
+	var result *probe.Result
+	verified := verifier.VerifyStartup(timeout, func(ctx context.Context, dial protocol.ProxyDial) bool {
+		result = probe.MeasureLive(ctx, dial)
+		return result != nil
+	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dialer == nil || s.upSince != started {
+		return nil, ErrNotConnected
+	}
+	if !verified || result == nil {
+		return nil, errors.New("live proxy check failed")
+	}
+	return &Reachability{Address: result.Body, Status: result.Status, ElapsedMs: result.ElapsedMs}, nil
 }
 
 // Check fetches url through the live tunnel and reports what came back.

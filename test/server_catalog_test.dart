@@ -227,14 +227,14 @@ void main() {
       nodes: [
         SubscriptionNode(
           id: 'm1',
-          tag: 'Mett',
+          tag: 'ExampleNode',
           endpoint: '{}',
           position: 0,
           country: 'DE',
         ),
         SubscriptionNode(
           id: 'm2',
-          tag: 'Mett',
+          tag: 'ExampleNode',
           endpoint: '{}',
           position: 1,
           country: 'DE',
@@ -253,7 +253,7 @@ void main() {
       loadConfigurations: () async => const [],
     );
     final names = (await catalog.load()).map((server) => server.name);
-    expect(names, ['Mett', 'Buran']);
+    expect(names, ['ExampleNode', 'Buran']);
   });
 
   test('every row says what carries it, and two kinds of connection to one '
@@ -398,13 +398,15 @@ void main() {
         ),
         SubscriptionNode(
           id: 'm',
-          tag: 'Mett',
-          endpoint: 'mett',
+          tag: 'ExampleNode',
+          endpoint: 'example-node',
           position: 1,
           country: 'DE',
         ),
       ],
-      available: [AvailableServer(id: 'mett', name: 'Mett', country: 'DE')],
+      available: [
+        AvailableServer(id: 'example-node', name: 'ExampleNode', country: 'DE'),
+      ],
     );
     final probed = <String>[];
     final catalog = SubscriptionServerCatalog(
@@ -417,7 +419,7 @@ void main() {
       },
     );
     final rows = await catalog.load();
-    expect(rows.map((row) => row.name), ['Kazy', 'Mett']);
+    expect(rows.map((row) => row.name), ['Kazy', 'ExampleNode']);
     expect(await catalog.measureLatency(rows.first), 30);
     expect(probed, ['old-kazy', 'new-kazy']);
   });

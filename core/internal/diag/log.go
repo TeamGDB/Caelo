@@ -66,7 +66,7 @@ func indexOfAssignment(s string) int {
 // be read side by side.
 func Logf(format string, args ...any) {
 	line := fmt.Sprintf("%s  %s",
-		time.Now().UTC().Format("15:04:05.000"),
+		time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		redact(fmt.Sprintf(format, args...)),
 	)
 
@@ -104,7 +104,7 @@ func SetVerbose(on bool) {
 	defer mu.Unlock()
 	verbose = on
 	lines = append(lines, fmt.Sprintf("%s  verbose logging %s",
-		time.Now().UTC().Format("15:04:05.000"),
+		time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		map[bool]string{true: "on", false: "off"}[on]))
 }
 

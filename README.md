@@ -21,8 +21,8 @@ protocol is.
 
 ---
 
-> **Early development.** The tunnel works. Nothing else is finished, and there are no
-> releases yet.
+> **Early development.** Download the [latest release](https://github.com/TeamGDB/Caelo/releases/latest)
+> or read the [release notes](https://github.com/TeamGDB/Caelo/releases).
 
 ## What it is
 
@@ -48,6 +48,36 @@ Subscriptions may carry both, in the [Caelo document](docs/subscriptions.md) or 
 plain list of `vless://` links. A node this build cannot run is left out with its reason
 rather than connected some other way.
 
+To test a direct connection, disconnect the VPN and tap the mask or wand in
+the upper left corner, or open
+**Settings → Connection → Masking**. Select a server and run **Test connection**
+with masking off, then on. The default UDP profile for AmneziaWG
+requires junk packets (`Jc > 0`). The TCP profile for VLESS splits the first
+write. Both settings apply on the next connection. Masking starts off and
+leaves the subscription unchanged. [Technical notes](core/README.md#connection-masking).
+
+Enable **Auto-select** to try up to four compatible profiles when connecting.
+**Find a profile** checks the full list for one server until an HTTPS request
+succeeds. The client remembers the working profile locally and tries it first
+next time. **Server profile → Test profile** checks only the chosen profile
+and replaces the saved choice on success. On iOS and Android the app remembers
+Wi-Fi and mobile data choices separately. Turn **Auto-select** off to use
+your manual UDP and TCP settings.
+
+For connections that drop shortly after startup, enable **Extended check**
+under **Auto-select**. A profile must carry four successful HTTPS requests
+through one tunnel with five seconds between replies and new requests.
+For VLESS the final step also opens two fresh TLS streams in parallel.
+XHTTP uses a new Xray instance for these streams to test a fresh connection.
+This option is off by default.
+
+After a successful profile test, start the VPN from the home screen.
+For one minute, the first connection to that manually selected server can
+reuse the test if the network, configuration and profile are unchanged.
+The system VPN still checks its own connection. On iPhone or Android, select an XHTTP
+server with a single configuration and press **Connect** with profile
+auto-selection enabled to test the first profile inside the system VPN.
+
 ## Platforms
 
 | Platform | Tunnel | Covers |
@@ -56,7 +86,7 @@ rather than connected some other way.
 | **Android** | `VpnService` | the whole device |
 | **iOS** | NetworkExtension packet tunnel | the whole device |
 | **Linux** | privileged service from the deb or rpm; in-process otherwise | the whole machine, or this process |
-| **Windows** | — | interface only |
+| **Windows** | Windows service or portable client | the whole machine with the service, only Caelo in the portable build |
 
 ## Architecture
 
@@ -168,8 +198,8 @@ endpoint's rather than yours, it worked.
 | macOS | `.dmg` |
 | Windows | installer, portable `.zip` |
 
-Four Linux formats because "Linux" is not one thing. Nothing produced is signed or
-notarised yet, and an unsigned build must never be handed to anyone as a release.
+See the [signing guide](docs/signing.md) for platform-specific signing and
+notarisation details. Windows builds currently ship without Authenticode signatures.
 
 On Linux the `.deb` and `.rpm` add whoever installed them to the `caelo` group, which is
 what lets the app reach its service: the user behind `sudo` or `pkexec`, or, when a

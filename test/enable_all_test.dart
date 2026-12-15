@@ -21,7 +21,11 @@ void main() {
     final refreshed = <String>[];
     final granted = await SubscriptionFetcher.enableAll(
       subscriptions: () async => [
-        _sub('a', [_offer('kazy', ready: true), _offer('mett'), _offer('neo')]),
+        _sub('a', [
+          _offer('kazy', ready: true),
+          _offer('example-node'),
+          _offer('neo'),
+        ]),
       ],
       grant: (subscription, server) async {
         asked.add(server);
@@ -33,7 +37,7 @@ void main() {
       },
     );
 
-    expect(asked, ['mett', 'neo']);
+    expect(asked, ['example-node', 'neo']);
     expect(granted, 2);
     // Once at the end, not once per server.
     expect(refreshed, ['a']);

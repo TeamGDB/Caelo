@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/palette.dart';
 import 'app_storage.dart';
+import 'masking.dart';
 
 /// How the interface chooses its locale.
 enum CaeloLocaleMode {
@@ -93,6 +94,28 @@ abstract final class SettingsStore {
 
   static Future<bool> accessGranted() async =>
       (await _load())['accessGranted'] == true;
+
+  static final maskingChanges = ValueNotifier<int>(0);
+
+  static MaskSelection get currentMasking =>
+      MaskSelection.fromSettings(_cache ?? const {});
+
+  static Future<MaskSelection> masking() async =>
+      MaskSelection.fromSettings(await _load());
+
+  static Future<void> setMasking(MaskSelection selection) async {
+    final settings = Map<String, dynamic>.from(await _load());
+    settings.remove('awgStartup');
+    settings['masking'] = selection.toJson();
+    final before = _cache;
+    try {
+      await _save(settings);
+    } on Object {
+      if (identical(_cache, settings)) _cache = before;
+      rethrow;
+    }
+    maskingChanges.value++;
+  }
 
   static Future<void> setAccessGranted(bool granted) async {
     final settings = Map<String, dynamic>.from(await _load());

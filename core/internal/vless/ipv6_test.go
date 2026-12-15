@@ -49,6 +49,26 @@ func ipv6TLS(t *testing.T) (ipv6Target, *x509.CertPool) {
 	return ipv6Target{ln.Addr().String(), "probe.example"}, roots
 }
 
+func TestAndroidLiveStartupOnlyForMaskedXHTTP(t *testing.T) {
+	for _, tt := range []struct {
+		transport, mask string
+		checked, live   bool
+	}{
+		{TransportXHTTP, "tcp-split", false, true},
+		{TransportXHTTP, "tcp-split", true, false},
+		{TransportXHTTP, "", false, false},
+		{TransportTCP, "tcp-split", false, false},
+	} {
+		node := &config{link: &Link{Transport: tt.transport, maskID: tt.mask}, ipv6Checked: tt.checked}
+		description := node.describeFor("android")
+		if node.liveStartup("android") != tt.live ||
+			(len(description.Addresses) == 2) != tt.live ||
+			(len(description.AllowedIPs) == 2) != tt.live {
+			t.Fatalf("unexpected Android IPv6 capture for %+v", tt)
+		}
+	}
+}
+
 func TestIPv6ProofCrossesTheVLESSExit(t *testing.T) {
 	target, roots := ipv6TLS(t)
 	for _, variant := range []vlesstest.Variant{vlesstest.RealityVision, vlesstest.RealityXHTTP, vlesstest.TLSVision, vlesstest.TLSXHTTP} {

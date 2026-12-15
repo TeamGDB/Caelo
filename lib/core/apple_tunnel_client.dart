@@ -24,7 +24,7 @@ import 'tunnel.dart';
 /// keeps running with the app closed, and the system may stop it without the
 /// app being involved, which is why status arrives as a notification rather
 /// than as the result of anything requested here.
-class AppleTunnelClient implements TunnelClient {
+class AppleTunnelClient implements TunnelClient, LiveProfileClient {
   AppleTunnelClient() {
     _channel.setMethodCallHandler(_onPlatformCall);
     unawaited(_adoptExistingTunnel());
@@ -35,6 +35,7 @@ class AppleTunnelClient implements TunnelClient {
   final _controller = StreamController<TunnelStatus>.broadcast();
 
   TunnelStatus _current = const TunnelStatus.disconnected();
+  Completer<void>? _starting;
 
   /// Remembered so a status notification, which carries only a phase, can keep
   /// saying which endpoint it is about.
@@ -60,11 +61,18 @@ class AppleTunnelClient implements TunnelClient {
 
     final phase = switch (call.arguments as String?) {
       'connected' => TunnelPhase.connected,
-      'connecting' => TunnelPhase.connecting,
+      'connecting' || 'reasserting' => TunnelPhase.connecting,
       'disconnecting' => TunnelPhase.disconnecting,
+      'startupFailed' => TunnelPhase.failed,
       _ => TunnelPhase.disconnected,
     };
 
+    // The provider confirms a failed proof for this start. An ordinary
+    // disconnect, including a stop from Settings, must not trigger failover.
+    if (phase == TunnelPhase.disconnected &&
+        _current.failure == TunnelFailure.startupUnconfirmed) {
+      return;
+    }
     if (_current.failure == TunnelFailure.packetTransportStopped) {
       if (phase == TunnelPhase.connecting) return;
       if (phase == TunnelPhase.connected) {
@@ -84,20 +92,37 @@ class AppleTunnelClient implements TunnelClient {
         }
       }
     }
-    Diagnostics.record('system reports the tunnel is $phase');
+    Diagnostics.event('tunnel_state', {
+      'phase': phase.name,
+      'source': 'system',
+      if (call.arguments == 'reasserting') 'reason': 'system_reasserting',
+    });
 
     _emit(
       TunnelStatus(
         phase: phase,
         node: phase == TunnelPhase.connected ? _endpoint : null,
         protocol: phase == TunnelPhase.connected ? _protocol : null,
+        failure: phase == TunnelPhase.failed
+            ? TunnelFailure.startupUnconfirmed
+            : null,
       ),
     );
+    if (!phase.isBusy) _finishStart();
+  }
+
+  void _finishStart() {
+    _starting?.complete();
+    _starting = null;
   }
 
   Future<void> _adoptExistingTunnel() async {
     try {
       if (await _channel.invokeMethod<bool>('isRunning') == true) {
+        Diagnostics.event('tunnel_state', {
+          'phase': 'connected',
+          'source': 'adopted',
+        });
         _emit(const TunnelStatus(phase: TunnelPhase.connected));
       }
     } on Object {
@@ -107,14 +132,22 @@ class AppleTunnelClient implements TunnelClient {
   }
 
   @override
-  Future<void> connect() async {
+  Future<void> connect() => _connect();
+
+  @override
+  Future<void> connectProfile(String config, {required bool extended}) =>
+      _connect(profile: config, extended: extended);
+
+  Future<void> _connect({String? profile, bool extended = false}) async {
     if (_current.phase == TunnelPhase.connecting) return;
 
+    final start = _starting = Completer<void>();
     _emit(const TunnelStatus(phase: TunnelPhase.connecting));
     Diagnostics.record('connect requested');
 
     try {
-      final configText = await ConfigStore.read();
+      final configText = profile ?? await ConfigStore.readForConnection();
+      if (_starting != start) return;
       if (configText == null) {
         // Nothing to connect to is not a failure of the tunnel.
         _emit(const TunnelStatus.disconnected());
@@ -122,21 +155,36 @@ class AppleTunnelClient implements TunnelClient {
       }
 
       final node = _nodeIn(configText);
+      Diagnostics.tunnelStart(configText);
       _endpoint = node.endpoint;
       _protocol = node.protocol;
 
       // Saving the configuration is what raises the system's consent prompt.
       // The result says the system accepted and started it, not that the peer
       // answered — that arrives as a status notification.
-      await _channel.invokeMethod<void>('connect', configText);
+      await _channel.invokeMethod<void>(
+        'connect',
+        extended ? {'config': configText, 'extended': true} : configText,
+      );
+      // Allow the controller's existing bounded retry to see a provider
+      // rejection on automatic selection. Older hosts may omit the event.
+      await start.future.timeout(
+        Duration(seconds: extended ? 40 : 30),
+        onTimeout: () {},
+      );
     } on Object catch (error) {
+      if (_starting != start) return;
       Diagnostics.record('connect failed', error: error);
       _emit(const TunnelStatus(phase: TunnelPhase.failed));
+    } finally {
+      if (_starting == start) _finishStart();
     }
   }
 
   @override
   Future<void> disconnect() async {
+    _finishStart();
+    Diagnostics.event('disconnect_request', {'source': 'app'});
     _emit(const TunnelStatus(phase: TunnelPhase.disconnecting));
     try {
       await _channel.invokeMethod<void>('disconnect');
@@ -212,6 +260,25 @@ class AppleTunnelClient implements TunnelClient {
   /// Whether this platform's tunnel is run by the system rather than by us.
   static bool get isSupported => Platform.isIOS || Platform.isMacOS;
 
+  static Future<Map<String, dynamic>?> liveStatus() async {
+    final reply = await _channel.invokeMethod<String>('tunnelStatus');
+    return _statusPayload(reply);
+  }
+
+  static Future<Map<String, dynamic>?> checkProxy() async {
+    final reply = await _channel.invokeMethod<String>('checkProxy');
+    return _statusPayload(reply);
+  }
+
+  static Future<void> setExtensionLogging(bool on) async {
+    if (!isSupported) return;
+    try {
+      await _channel.invokeMethod<void>('setDiagnostics', on);
+    } on Object {
+      // Older app hosts still provide the saved log.
+    }
+  }
+
   /// The tunnel's own log, fetched from the process that has it.
   ///
   /// The two share no memory, so this is the only way the interface can show
@@ -263,6 +330,7 @@ class AppleTunnelClient implements TunnelClient {
 
   @override
   Future<void> dispose() async {
+    _finishStart();
     // The tunnel deliberately outlives the app: the system owns it, and
     // closing Caelo is not the same as asking to be exposed.
     await _controller.close();

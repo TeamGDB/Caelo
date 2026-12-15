@@ -13,6 +13,21 @@ import (
 	"github.com/TeamGDB/Caelo/core/internal/rtt/rtttest"
 )
 
+func TestDeviceCountersDoNotExposeUAPI(t *testing.T) {
+	raw := "private_key=private-secret\npublic_key=public-secret\nendpoint=example.invalid:123\nrx_bytes=9551\ntx_bytes=3002\nlast_handshake_time_sec=1234\n"
+	status := withDeviceCounters(Status{Up: true}, raw)
+	if status.HandshakeUnix != 1234 || status.Diagnostics == nil || status.Diagnostics.Counters["rx_bytes"] != 9551 || status.Diagnostics.Counters["tx_bytes"] != 3002 {
+		t.Fatal("incomplete counters")
+	}
+	encoded, err := json.Marshal(status)
+	if err != nil || strings.Contains(string(encoded), "secret") || strings.Contains(string(encoded), "example.invalid") {
+		t.Fatal("leaked UAPI")
+	}
+	if bad := withDeviceCounters(Status{Up: true}, "tx_bytes=-3\nrx_bytes=garbage\n"); bad.Diagnostics != nil {
+		t.Fatal("bad counters")
+	}
+}
+
 func TestStatusCarriesTheLiveRoundTrip(t *testing.T) {
 	meter := rtt.New()
 	s := &Session{status: Status{Up: true, Endpoint: "203.0.113.1:51820"}, meter: meter}

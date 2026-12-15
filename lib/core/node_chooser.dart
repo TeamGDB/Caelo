@@ -3,6 +3,8 @@ import 'dart:async';
 import 'config_store.dart';
 import 'diagnostics.dart';
 import 'ffi/core_library.dart';
+import 'mask_picker.dart';
+import 'settings_store.dart';
 import 'subscription.dart';
 import 'subscription_fetcher.dart';
 
@@ -56,6 +58,19 @@ abstract final class NodeChooser {
   /// around it.
   static const probeUrl = 'https://ifconfig.me/ip';
 
+  static Future<Map<String, dynamic>> verifyStability(
+    String config,
+    bool Function() cancelled,
+    void Function(int) progress, {
+    Duration timeout = perNode,
+  }) => CoreLibrary.measureStability(
+    config,
+    url: probeUrl,
+    timeout: timeout,
+    cancelled: cancelled,
+    onProgress: progress,
+  );
+
   /// Tries each candidate until one works.
   ///
   /// Each attempt runs on a userspace network stack inside this process: no
@@ -80,6 +95,8 @@ abstract final class NodeChooser {
     probe,
     Future<bool> Function(SubscriptionNode node)? reissue,
   }) async {
+    final selection = SettingsStore.currentMasking;
+    final revision = SettingsStore.maskingChanges.value;
     final askCore =
         probe ??
         (
@@ -98,11 +115,21 @@ abstract final class NodeChooser {
     for (final node in candidates) {
       final name = node.tag.isEmpty ? 'node ${node.position}' : node.tag;
       try {
-        final result = await askCore(
+        final result = await MaskPicker.local.probe(
           node.endpoint,
-          url: probeUrl,
-          timeout: perNode,
+          selection,
+          server: name,
+          protocol: node.variant.isEmpty ? node.protocol : node.variant,
+          send: (text) => askCore(text, url: probeUrl, timeout: perNode),
+          verify: (text, stop, progress) =>
+              verifyStability(text, stop, progress, timeout: perNode),
+          search: MaskSearch.connect,
+          cancelled: () => revision != SettingsStore.maskingChanges.value,
         );
+        if (result == null) {
+          failed.add(node);
+          continue;
+        }
         final elapsed = Duration(
           milliseconds: (result['elapsed_ms'] as num?)?.round() ?? 0,
         );
@@ -118,7 +145,7 @@ abstract final class NodeChooser {
         // One per pass, and never awaited: this is repair, and the person is
         // waiting to be connected. The server rate-limits it and answers 429,
         // which SubscriptionFetcher.rotate obeys rather than retries.
-        if (failed.isNotEmpty) {
+        if (failed.isNotEmpty && !selection.autoEnabled) {
           unawaited(askForReissue(failed.first));
         }
         return ChosenNode(node: node, latency: elapsed);

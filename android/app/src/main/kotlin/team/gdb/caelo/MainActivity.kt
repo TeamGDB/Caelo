@@ -11,6 +11,7 @@ import android.os.Build
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
@@ -50,6 +51,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pendingPermission: MethodChannel.Result? = null
+    private var networkStream: AccessNetworkStream? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -57,6 +59,11 @@ class MainActivity : FlutterActivity() {
         val methods = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel = methods
         methods.setMethodCallHandler { call, result -> handle(call, result) }
+
+        networkStream = AccessNetworkStream(applicationContext).also {
+            EventChannel(flutterEngine.dartExecutor.binaryMessenger, "team.gdb.caelo/network")
+                .setStreamHandler(it)
+        }
 
         // Its own channel and its own object: handing a downloaded file to the
         // system installer has nothing to do with running a tunnel, and the
@@ -67,6 +74,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        networkStream?.onCancel(null)
+        networkStream = null
         channel = null
         super.onDestroy()
     }

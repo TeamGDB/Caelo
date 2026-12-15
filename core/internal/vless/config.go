@@ -62,6 +62,15 @@ func xrayConfig(link *Link, opts options) ([]byte, error) {
 		"network":  networkName(link.Transport),
 		"security": link.Security,
 	}
+	// Apply the plan below TLS/REALITY, before any tunnel traffic. Xray
+	// owns the socket on every platform, including XHTTP and IPv6 probes.
+	if m := link.streamMask; m != nil && !m.UsesLua() {
+		stream["finalmask"] = map[string]any{"tcp": []any{
+			map[string]any{"type": "fragment", "settings": map[string]any{
+				"packets": m.Packets(), "length": m.Size, "delay": m.Delay, "maxSplit": m.Pieces,
+			}},
+		}}
+	}
 
 	switch link.Security {
 	case SecurityREALITY:
@@ -126,6 +135,10 @@ func xrayConfig(link *Link, opts options) ([]byte, error) {
 		}
 		if len(link.Extra) > 0 {
 			xhttp["extra"] = link.Extra
+		} else if m := link.streamMask; m != nil && m.SharedXHTTP {
+			// Share a single XHTTP client across logical streams. A link's
+			// explicit Extra always wins. The transport can reopen on failure.
+			xhttp["xmux"] = map[string]any{"maxConnections": 1, "hMaxRequestTimes": 600, "hMaxReusableSecs": 1800}
 		}
 		stream["xhttpSettings"] = xhttp
 	}
@@ -139,6 +152,8 @@ func xrayConfig(link *Link, opts options) ([]byte, error) {
 		"stats": map[string]any{},
 		"policy": map[string]any{
 			"system": map[string]any{
+				"statsInboundUplink":    true,
+				"statsInboundDownlink":  true,
 				"statsOutboundDownlink": true,
 				"statsOutboundUplink":   true,
 			},

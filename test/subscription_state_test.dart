@@ -47,7 +47,7 @@ void main() {
         .copyWith(
           nodes:
               readNodes(document) +
-              readNodes(document.replaceAll('Amber', 'Mett')),
+              readNodes(document.replaceAll('Amber', 'ExampleNode')),
         );
     expect(before.nodes.length, 2);
 
@@ -55,7 +55,7 @@ void main() {
     final after = before.copyWith(nodes: readNodes(document));
 
     expect(after.nodes.map((node) => node.tag), ['Amber']);
-    expect(after.nodes.any((node) => node.tag == 'Mett'), isFalse);
+    expect(after.nodes.any((node) => node.tag == 'ExampleNode'), isFalse);
   });
 
   test('the state check sends the device and reads the version', () async {

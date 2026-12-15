@@ -8,6 +8,7 @@ package main
 import "C"
 
 import (
+	"context"
 	"time"
 
 	"github.com/TeamGDB/Caelo/core/internal/fdtun"
@@ -48,6 +49,12 @@ func caelo_wait_handshake_fd(timeoutMs C.int) *C.char {
 	return marshal(map[string]any{"ok": true, "handshake": ok})
 }
 
+//export caelo_wait_stable_proxy_fd
+func caelo_wait_stable_proxy_fd(timeoutMs C.int) *C.char {
+	ok := hosted.WaitForStableProxy(time.Duration(timeoutMs) * time.Millisecond)
+	return marshal(map[string]any{"ok": true, "handshake": ok})
+}
+
 // caelo_socket_fds reports the sockets carrying tunnel traffic, so the host can
 // exclude them from its own routing.
 //
@@ -82,4 +89,11 @@ func caelo_status_fd() *C.char {
 //export caelo_diagnostics_fd
 func caelo_diagnostics_fd() *C.char {
 	return success(hosted.Diagnostics())
+}
+
+//export caelo_check_proxy_fd
+func caelo_check_proxy_fd() *C.char {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	return success(hosted.CheckProxyPath(ctx))
 }

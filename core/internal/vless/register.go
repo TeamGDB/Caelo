@@ -10,11 +10,13 @@ import (
 	"runtime/debug"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/core"
 
 	"github.com/TeamGDB/Caelo/core/internal/protocol"
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 )
 
 func init() {
@@ -70,17 +72,53 @@ func parseConfig(text string) (protocol.Config, error) {
 
 func (c *config) Describe() protocol.Description { return c.describeFor(runtime.GOOS) }
 
+func (c *config) WithMask(s zapret2.Selection) (protocol.Config, error) {
+	link := *c.link
+	masked := *c
+	masked.link = &link
+	if link.Security == SecurityTLS && link.Transport == TransportXHTTP && len(link.ALPN) == 1 && link.ALPN[0] == "h3" {
+		if s.UDP == "" {
+			return c, nil
+		}
+		plan, err := s.QUIC()
+		if err != nil {
+			return nil, err
+		}
+		link.packetMask = plan
+		link.maskID = s.UDP
+		return &masked, nil
+	}
+	if s.TCP == "" {
+		return c, nil
+	}
+	plan, ok := s.Stream()
+	if !ok {
+		return nil, zapret2.ErrProfile
+	}
+	if plan.RecordSplit() && link.Security != SecurityTLS {
+		return nil, fmt.Errorf("record splitting requires TLS")
+	}
+	if plan.SharedXHTTP && (link.Transport != TransportXHTTP || len(link.Extra) != 0 ||
+		(link.Security == SecurityTLS && len(link.ALPN) == 1 && link.ALPN[0] != "h2")) {
+		return nil, fmt.Errorf("shared connection requires XHTTP over HTTP/2 with no custom settings")
+	}
+	link.streamMask = &plan
+	link.maskID = s.TCP
+	return &masked, nil
+}
+
 func (c *config) describeFor(platformName string) protocol.Description {
 	d := protocol.Description{
-		Protocol:   Scheme,
-		Variant:    c.link.Variant(),
-		Label:      "VLESS",
-		Name:       c.link.Name,
-		Addresses:  append([]string(nil), tunnelAddresses...),
-		MTU:        TunnelMTU,
-		DNS:        append([]string(nil), tunnelDNS...),
-		AllowedIPs: append([]string(nil), tunnelRoutes...),
-		Endpoint:   c.link.Endpoint(),
+		Protocol:    Scheme,
+		MaskProfile: c.link.maskID,
+		Variant:     c.link.Variant(),
+		Label:       "VLESS",
+		Name:        c.link.Name,
+		Addresses:   append([]string(nil), tunnelAddresses...),
+		MTU:         TunnelMTU,
+		DNS:         append([]string(nil), tunnelDNS...),
+		AllowedIPs:  append([]string(nil), tunnelRoutes...),
+		Endpoint:    c.link.Endpoint(),
 	}
 	if c.ipv6Checked {
 		available := c.ipv6Available
@@ -88,7 +126,7 @@ func (c *config) describeFor(platformName string) protocol.Description {
 	}
 	// На Android отсутствие семейства в Builder блокирует его целиком, в том
 	// числе обход через Wi-Fi. Apple сохраняет маршрут-перехват с отказом в ядре.
-	if platformName == "android" && !c.ipv6Available {
+	if platformName == "android" && !c.ipv6Available && !c.liveStartup(platformName) {
 		d.Addresses = d.Addresses[:1]
 		d.AllowedIPs = d.AllowedIPs[:1]
 	}
@@ -161,6 +199,7 @@ func (c *config) Attach(fd int, mtu int) (_ protocol.Tunnel, resultErr error) {
 	defer tunFdMu.Unlock()
 
 	var guard packetGuard
+	liveStartup := c.liveStartup(runtime.GOOS)
 	// Android после Prepare блокирует неподтверждённое семейство в Builder.
 	// При прямом вызове без Prepare нужен тот же перехват, что и на Apple.
 	if !c.ipv6Available && (runtime.GOOS == "darwin" || runtime.GOOS == "ios" || (runtime.GOOS == "android" && !c.ipv6Checked)) {
@@ -169,7 +208,12 @@ func (c *config) Attach(fd int, mtu int) (_ protocol.Tunnel, resultErr error) {
 			prefix = 0
 		}
 		var err error
-		guard, err = newIPv6Guard(fd, prefix)
+		address := c.address
+		if address == "" {
+			address = c.link.Host
+		}
+		peer, _ := netip.ParseAddrPort(net.JoinHostPort(address, fmt.Sprint(c.link.Port)))
+		guard, err = newPacketGuard(fd, prefix, peer, liveStartup)
 		if err != nil {
 			return nil, fmt.Errorf("creating IPv6 guard: %w", err)
 		}
@@ -197,7 +241,10 @@ func (c *config) Attach(fd int, mtu int) (_ protocol.Tunnel, resultErr error) {
 	}
 	var tunnel protocol.Tunnel = in
 	if guard != nil {
-		tunnel = &guardedTunnel{instance: in, guard: guard}
+		tunnel = &guardedTunnel{
+			instance: in, guard: guard,
+			deferredIPv6: liveStartup,
+		}
 		go closeOnGuardFailure(guard, in.Close)
 	}
 	if runtime.GOOS == "android" {
@@ -218,6 +265,12 @@ func (o *ownedFd) Close() {
 		o.Tunnel.Close()
 		closeFd(o.fd)
 	})
+}
+
+// Forward the optional startup proof through the Android descriptor owner.
+func (o *ownedFd) VerifyStartup(timeout time.Duration, verify protocol.StartupVerifier) bool {
+	t, ok := o.Tunnel.(protocol.VerifiableTunnel)
+	return ok && t.VerifyStartup(timeout, verify)
 }
 
 func (c *config) Create(name string, mtu int) (protocol.Tunnel, string, error) {

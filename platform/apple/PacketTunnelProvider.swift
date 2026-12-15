@@ -42,6 +42,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func startTunnel(options: [String: NSObject]?) async throws {
         TunnelLog.begin()
+        _ = call { caelo_set_verbose(TunnelLog.recording ? 1 : 0) }
         _ = call { caelo_clear_log() }
         note("startTunnel")
 
@@ -61,7 +62,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             throw NEVPNError(.configurationInvalid)
         }
 
-        note("core described the configuration: endpoint \(described["endpoint"] ?? "?"), mtu \(described["mtu"] ?? "?"), routes \((described["allowed_ips"] as? [String])?.count ?? 0)")
+        note("event=configuration mtu=\(described["mtu"] ?? "?") routes=\((described["allowed_ips"] as? [String])?.count ?? 0) dns_count=\((described["dns"] as? [String])?.count ?? 0)")
 
         do {
             try await setTunnelNetworkSettings(settings(from: described))
@@ -96,9 +97,26 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // не грузится. Лучше не вернуться отсюда и дать системе сказать правду.
         // For VLESS there is no handshake: the core waits for a request to
         // come back through the server instead, under the same call.
-        let shook = call { caelo_wait_handshake_fd(12_000) }
+        let extended = (options?["caeloExtended"] as? NSNumber)?.boolValue == true
+            && described["protocol"] as? String == "vless"
+            && (described["variant"] as? String)?.hasSuffix("-xhttp") == true
+            && described["mask_profile"] as? String != nil
+        let timeout: Int32 = extended ? 28_000 : 12_000
+        note("event=proof_start extended=\(extended) timeout_ms=\(timeout)")
+        let shook = call {
+            extended ? caelo_wait_stable_proxy_fd(timeout) : caelo_wait_handshake_fd(timeout)
+        }
         guard shook?["handshake"] as? Bool == true else {
-            fault("no handshake with the peer within 12s")
+            if described["protocol"] as? String == "vless" {
+                fault("event=start_failed reason=proxy_unconfirmed timeout_ms=\(timeout)")
+                if let value = options?["caeloStart"] as? String, let id = UUID(uuidString: value) {
+                    StartupFailure.shared?.record(id)
+                }
+            } else {
+                fault("no handshake with the peer within 12s")
+            }
+            snapshot("start_failed")
+            _ = call { caelo_disconnect_fd() }
             throw NEVPNError(.connectionFailed)
         }
 
@@ -124,7 +142,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
         healthMonitor.stop()
-        note("stopping, reason \(reason.rawValue)")
+        note("event=extension_stop reason=\(reason.rawValue) user_initiated=\(reason == .userInitiated)")
         snapshot("stopping")
         _ = call { caelo_disconnect_fd() }
         snapshot("stopped")
@@ -136,6 +154,22 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let request = String(data: data, encoding: .utf8) else { return nil }
 
         switch request {
+        case "checkProxy":
+            guard TunnelLog.recording else { return nil }
+            return await Task.detached(priority: .utility) {
+                guard let raw = caelo_check_proxy_fd() else { return nil as Data? }
+                defer { caelo_free(raw) }
+                return Data(String(cString: raw).utf8)
+            }.value
+        case "logOn", "logOff":
+            let enabled = request == "logOn"
+            TunnelLog.recording = enabled
+            _ = call { caelo_set_verbose(enabled ? 1 : 0) }
+            if !enabled {
+                _ = call { caelo_clear_log() }
+                TunnelLog.clear()
+            }
+            return Data("ok".utf8)
         case "diagnostics":
             let core = call { caelo_log() }
             let status = call { caelo_diagnostics_fd() }

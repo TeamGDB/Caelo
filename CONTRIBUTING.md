@@ -62,6 +62,11 @@ that is usually the branch telling you it is two changes.
   tell us what you verified and on which network.
 - Rebase rather than merge when updating your branch.
 
+Keep private provider names, node labels, live configurations, keys and server
+addresses out of source files, tests, documentation, commit messages and pull
+requests. Use fictional names, generated test keys and addresses reserved for
+documentation in examples. Check new files and the staged diff before committing.
+
 ## Reporting bugs
 
 Use the issue templates. For anything that could put users at risk, do not open an issue at

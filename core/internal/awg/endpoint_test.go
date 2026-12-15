@@ -2,6 +2,7 @@ package awg
 
 import (
 	"fmt"
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 	"reflect"
 	"strings"
 	"testing"
@@ -77,6 +78,27 @@ func TestEndpointMatchesConf(t *testing.T) {
 	if fromJSON.IPC() != fromConf.IPC() {
 		t.Errorf("the two forms render different UAPI\n json:\n%s\n conf:\n%s",
 			fromJSON.IPC(), fromConf.IPC())
+	}
+}
+
+func TestLocalStartupEnvelope(t *testing.T) {
+	for _, text := range []string{equivalentConf(), endpointJSON()} {
+		plain, err := Parse(text)
+		if err != nil || plain.MaskProfile != "" {
+			t.Fatalf("ordinary input: %v", err)
+		}
+		profile, err := Parse(zapret2.LegacyPrefix + text)
+		if err != nil || profile.MaskProfile != zapret2.LegacyUDP {
+			t.Fatalf("profile input: %v", err)
+		}
+		if profile.IPC() != plain.IPC() {
+			t.Fatal("profile changed the AWG configuration")
+		}
+	}
+	external := strings.Replace(endpointJSON(), "{", `{"LocalStartup":true,"awgStartup":true,`, 1)
+	cfg, err := Parse(external)
+	if err != nil || cfg.MaskProfile != "" {
+		t.Fatal("subscription fields enabled local profile")
 	}
 }
 

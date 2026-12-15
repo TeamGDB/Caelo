@@ -107,6 +107,15 @@ func caelo_check(url *C.char, timeoutMs C.int) *C.char {
 	return success(result)
 }
 
+//export caelo_check_stable
+func caelo_check_stable(timeoutMs C.int) *C.char {
+	result, err := session.CheckStable(time.Duration(timeoutMs) * time.Millisecond)
+	if err != nil {
+		return failure(err)
+	}
+	return success(result)
+}
+
 // caelo_probe answers whether one configuration carries traffic, without
 // touching the machine's networking or the tunnel that may already be up.
 //
@@ -222,13 +231,14 @@ func caelo_describe(configText *C.char) *C.char {
 	}
 
 	return marshal(map[string]any{
-		"ok":          true,
-		"addresses":   addresses,
-		"mtu":         cfg.MTU,
-		"dns":         dns,
-		"allowed_ips": cfg.Peer.AllowedIPs,
-		"endpoint":    cfg.Peer.Endpoint,
-		"obfuscated":  len(cfg.Obfuscation) > 0,
+		"ok":           true,
+		"addresses":    addresses,
+		"mtu":          cfg.MTU,
+		"dns":          dns,
+		"allowed_ips":  cfg.Peer.AllowedIPs,
+		"endpoint":     cfg.Peer.Endpoint,
+		"obfuscated":   len(cfg.Obfuscation) > 0,
+		"mask_profile": cfg.MaskProfile,
 	})
 }
 
@@ -251,6 +261,7 @@ func caelo_validate(configText *C.char) *C.char {
 		return marshal(map[string]any{
 			"ok": true, "protocol": d.Protocol, "variant": d.Variant,
 			"label": d.Label, "name": d.Name, "endpoint": d.Endpoint,
+			"mask_profile": d.MaskProfile,
 		})
 	}
 	cfg, err := awg.Parse(text)
@@ -263,6 +274,7 @@ func caelo_validate(configText *C.char) *C.char {
 	}
 	return marshal(map[string]any{
 		"ok": true, "protocol": protocol.AmneziaWG, "label": label, "endpoint": cfg.Peer.Endpoint,
+		"mask_profile": cfg.MaskProfile,
 	})
 }
 

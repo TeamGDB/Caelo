@@ -28,6 +28,8 @@ import (
 
 	utls "github.com/refraction-networking/utls"
 	xtls "github.com/xtls/xray-core/transport/internet/tls"
+
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 )
 
 // Scheme is how a VLESS node announces itself.
@@ -55,6 +57,10 @@ const FlowVision = "xtls-rprx-vision"
 // a default that would change how the connection looks, except where the link
 // format itself defines one (encryption absent means none).
 type Link struct {
+	// Local plan. The share-link parser never accepts a mask from a URI.
+	streamMask *zapret2.Stream
+	packetMask *zapret2.Datagram
+	maskID     string
 	// Name is the fragment, decoded. What the server called the node.
 	Name string
 

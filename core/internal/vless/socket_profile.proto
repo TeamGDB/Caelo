@@ -1,0 +1,14 @@
+syntax = "proto3";
+package caelo.vless;
+option go_package = "github.com/TeamGDB/Caelo/core/internal/vless";
+
+// Xray instantiates each final mask from a typed message on this outbound.
+// All other options are resolved inside the core from the embedded catalogue.
+message SocketProfile {
+  string profile_id = 1;
+}
+
+// Local, per-tunnel counters. No address or network data is serialized.
+message PeerObserver {
+  uint64 observer_id = 1;
+}
