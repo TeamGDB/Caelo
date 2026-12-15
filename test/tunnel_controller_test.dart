@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caelo/core/access_network.dart';
 import 'package:caelo/core/tunnel.dart';
 import 'package:caelo/core/tunnel_controller.dart';
 import 'package:caelo/core/tunnel_health.dart';
@@ -238,6 +239,78 @@ void main() {
         await pumpEventQueue();
         expect(controller.value.phase, TunnelPhase.disconnected);
         expect(scripted.connects, 1);
+      },
+    );
+
+    testWidgets('automatic retry waits for the failed VPN route to disappear', (
+      tester,
+    ) async {
+      final network = NetworkMonitor.instance;
+      network.update(AccessNetwork.wifi);
+      addTearDown(() => network.update(AccessNetwork.unknown));
+      scripted.outcomes = [TunnelPhase.failed, TunnelPhase.connected];
+      final seen = <Set<String>>[];
+      final controller = TunnelController(
+        scripted,
+        isConfigured: () async => true,
+        settleAfterDisconnect: network.settleAfterVpnStop,
+        prepare: (tried, cancelled) async {
+          seen.add({...tried});
+          if (tried.isNotEmpty) {
+            final before = network.revision;
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            if (network.revision != before) {
+              return const PreparedConnection.cancelled();
+            }
+          }
+          return PreparedConnection.ready('s${seen.length}', retryable: true);
+        },
+      );
+      addTearDown(controller.dispose);
+      final pending = controller.toggle();
+      await tester.pump();
+      await tester.pump(Duration.zero);
+      await tester.pump(const Duration(milliseconds: 55));
+      network.update(AccessNetwork.offline);
+      await tester.pump(const Duration(milliseconds: 59));
+      network.update(AccessNetwork.wifi);
+      await tester.pump(const Duration(milliseconds: 236));
+      expect(seen, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(Duration.zero);
+      await pending;
+      expect(seen, [
+        <String>{},
+        {'s1'},
+      ]);
+      expect(controller.value.phase, TunnelPhase.connected);
+      expect(scripted.connects, 2);
+      await controller.toggle();
+      await tester.pump();
+    });
+
+    test(
+      'stop during failed-start cleanup prevents an automatic retry',
+      () async {
+        scripted.outcomes = [TunnelPhase.failed, TunnelPhase.connected];
+        final gate = Completer<void>();
+        final controller = TunnelController(
+          scripted,
+          isConfigured: () async => true,
+          prepare: (_, _) async =>
+              const PreparedConnection.ready('s1', retryable: true),
+          settleAfterDisconnect: () => gate.future,
+        );
+        addTearDown(controller.dispose);
+        final pending = controller.toggle();
+        await pumpEventQueue();
+        expect(controller.value.phase, TunnelPhase.connecting);
+        await controller.toggle();
+        gate.complete();
+        await pending;
+        expect(scripted.connects, 1);
+        expect(controller.value.phase, TunnelPhase.disconnected);
       },
     );
 

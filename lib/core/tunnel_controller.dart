@@ -478,6 +478,19 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
         }
         _choosing = true;
         value = const TunnelStatus(phase: TunnelPhase.connecting);
+        // Android can report the old VPN disappearing after disconnect
+        // returns. Let that transition finish before the next candidate
+        // captures its network revision, including after an AWG timeout.
+        final settle = settleAfterDisconnect;
+        if (settle != null) {
+          Diagnostics.event('retry_wait', {'round': round + 1});
+          await settle();
+          if (cancelled()) return;
+          if (prepared.retryable && !(automaticSelected?.call() ?? true)) {
+            value = const TunnelStatus.disconnected();
+            return;
+          }
+        }
       }
     } finally {
       if (attempt == _attempt) _choosing = false;
