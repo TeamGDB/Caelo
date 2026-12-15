@@ -1139,7 +1139,7 @@ abstract class AppLocalizations {
   /// No description provided for @trafficChecking.
   ///
   /// In en, this message translates to:
-  /// **'Checking…'**
+  /// **'Checking internet access'**
   String get trafficChecking;
 
   /// No description provided for @trafficVerified.
@@ -1151,7 +1151,7 @@ abstract class AppLocalizations {
   /// No description provided for @trafficNoReply.
   ///
   /// In en, this message translates to:
-  /// **'VPN is active, but the test sites did not respond.'**
+  /// **'Internet access could not be confirmed. VPN traffic checks failed.'**
   String get trafficNoReply;
 
   /// No description provided for @trafficNotVerified.
@@ -1463,7 +1463,7 @@ abstract class AppLocalizations {
   /// No description provided for @connectionLost.
   ///
   /// In en, this message translates to:
-  /// **'The server stopped answering, and no other one did either.'**
+  /// **'The server stopped responding. Check your connection or choose another server.'**
   String get connectionLost;
 
   /// No description provided for @serverMaintenance.

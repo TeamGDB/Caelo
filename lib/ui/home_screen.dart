@@ -89,7 +89,13 @@ class HomeScreen extends StatelessWidget {
                           Expanded(
                             child: Align(
                               alignment: Alignment.topCenter,
-                              child: traffic.warning
+                              child:
+                                  traffic.warning ||
+                                      (traffic == TrafficState.checking &&
+                                          controller
+                                                  .health
+                                                  ?.requireTunCounters ==
+                                              true)
                                   ? Padding(
                                       padding: const EdgeInsets.only(
                                         top: CaeloSpace.md,
@@ -97,9 +103,12 @@ class HomeScreen extends StatelessWidget {
                                       child: Text(
                                         traffic.detail(l10n),
                                         textAlign: TextAlign.center,
-                                        style: CaeloTheme.caption(
-                                          palette,
-                                        ).copyWith(color: palette.danger),
+                                        style: CaeloTheme.caption(palette)
+                                            .copyWith(
+                                              color: traffic.warning
+                                                  ? palette.danger
+                                                  : palette.muted,
+                                            ),
                                       ),
                                     )
                                   : null,

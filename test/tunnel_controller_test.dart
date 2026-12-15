@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:caelo/core/tunnel.dart';
 import 'package:caelo/core/tunnel_controller.dart';
+import 'package:caelo/core/tunnel_health.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_tunnel_client.dart';
@@ -110,6 +111,135 @@ void main() {
     late _ScriptedClient scripted;
 
     setUp(() => scripted = _ScriptedClient());
+
+    TunnelHealth trafficMonitor() => TunnelHealth(
+      startDelay: const Duration(hours: 1),
+      read: () async => {
+        'up': true,
+        'full_ipv4': true,
+        'since_unix': 10,
+        'protocol': 'VLESS',
+      },
+      request: (_, _) async => (stage: 'tcp', error: 'timeout', http: null),
+    );
+
+    test(
+      'manual selection stays put on device failure and watchdog loss',
+      () async {
+        final monitor = trafficMonitor();
+        var attempts = 0;
+        final controller = TunnelController(
+          scripted,
+          health: monitor,
+          prepare: (_, _) async {
+            attempts++;
+            return const PreparedConnection.ready('pinned');
+          },
+          alternative: (_, _) async =>
+              fail('manual choice must not try another mask'),
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        for (var i = 0; i < 3; i++) {
+          await monitor.check();
+        }
+        expect(monitor.value, TrafficState.noReply);
+        expect(controller.value.phase, TunnelPhase.connected);
+        expect(scripted.disconnects, 0);
+        scripted.lose();
+        await Future<void>.delayed(Duration.zero);
+        expect(attempts, 1);
+        expect(scripted.connects, 1);
+        expect(controller.value.failure, TunnelFailure.connectionLost);
+      },
+    );
+
+    test(
+      'two failures try one alternate profile before retiring the server',
+      () async {
+        final monitor = trafficMonitor();
+        final order = <String>[];
+        final controller = TunnelController(
+          scripted,
+          health: monitor,
+          prepare: (tried, _) async {
+            final id = tried.contains('a') ? 'b' : 'a';
+            order.add('server-$id');
+            return PreparedConnection.ready(id, retryable: true);
+          },
+          alternative: (id, _) async {
+            expect(scripted.current.phase, TunnelPhase.disconnected);
+            order.add('profile-$id');
+            return PreparedConnection.ready(id, retryable: true);
+          },
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        await monitor.check();
+        expect(scripted.disconnects, 0);
+        await monitor.check();
+        await pumpEventQueue();
+        expect(order, ['server-a', 'profile-a']);
+        expect(scripted.connects, 2);
+        await monitor.check();
+        await monitor.check();
+        await pumpEventQueue();
+        expect(order, ['server-a', 'profile-a', 'server-b']);
+        expect(scripted.connects, 3);
+      },
+    );
+
+    test(
+      'a recovered path, a network change and manual selection cancel escalation',
+      () async {
+        final monitor = trafficMonitor();
+        var automatic = true;
+        final controller = TunnelController(
+          scripted,
+          health: monitor,
+          automaticSelected: () => automatic,
+          prepare: (_, _) async =>
+              const PreparedConnection.ready('a', retryable: true),
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        await monitor.check();
+        monitor.onResult!(TrafficState.verified);
+        await monitor.check();
+        monitor.watch(false);
+        monitor.watch(true);
+        await monitor.check();
+        automatic = false;
+        await monitor.check();
+        await pumpEventQueue();
+        expect(scripted.disconnects, 0);
+        expect(scripted.connects, 1);
+      },
+    );
+
+    test(
+      'stop during recovery cancels both the alternative and subsequent server',
+      () async {
+        final gate = Completer<PreparedConnection?>();
+        final controller = TunnelController(
+          scripted,
+          health: trafficMonitor(),
+          prepare: (_, _) async =>
+              const PreparedConnection.ready('a', retryable: true),
+          alternative: (_, _) => gate.future,
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        scripted.lose();
+        await pumpEventQueue();
+        expect(controller.value.phase, TunnelPhase.connecting);
+        await controller.toggle();
+        gate.complete(null);
+        await pumpEventQueue();
+        expect(controller.value.phase, TunnelPhase.disconnected);
+        expect(scripted.connects, 1);
+      },
+    );
 
     test('prepares before connecting, every time', () async {
       final order = <String>[];
@@ -332,6 +462,7 @@ class _ScriptedClient implements TunnelClient {
   final _changes = StreamController<TunnelStatus>.broadcast();
   List<TunnelPhase> outcomes = [];
   int connects = 0;
+  int disconnects = 0;
   void Function()? onConnect;
 
   @override
@@ -365,6 +496,7 @@ class _ScriptedClient implements TunnelClient {
 
   @override
   Future<void> disconnect() async {
+    disconnects++;
     _emit(const TunnelStatus(phase: TunnelPhase.disconnecting));
     _emit(const TunnelStatus.disconnected());
   }

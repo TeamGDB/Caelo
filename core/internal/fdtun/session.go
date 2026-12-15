@@ -183,22 +183,6 @@ func (s *Session) startRegistered(fd int, node protocol.Config) (*Status, error)
 	return &status, nil
 }
 
-// SocketFds returns the descriptors of the sockets carrying tunnel traffic, so
-// the host can exclude them from its own routing.
-//
-// On Android that means VpnService.protect. It never reports failure: a
-// descriptor that cannot be found comes back as -1 and the caller skips it.
-// The reference Android client does the same, and for good reason — a device
-// with no IPv6 has no v6 socket, and treating that as a broken tunnel would
-// refuse to connect on a working network.
-//
-// The tunnel survives without it in the usual case anyway, because the app
-// excludes itself from its own routes. Protecting the sockets is the belt to
-// that pair of braces.
-//
-// The sockets only exist once the device is up, so this cannot happen before
-// Start. The handshake is retried, so protecting immediately afterwards is in
-// time: the first attempt may be lost, and the second will not be.
 // WaitForHandshake ждёт, пока с пиром состоится рукопожатие.
 //
 // Существует, потому что «интерфейс поднят» и «связь есть» — разные вещи, а
@@ -243,6 +227,8 @@ func (s *Session) uapi() (string, error) {
 	return out.String(), err
 }
 
+// SocketFds lets hosts inspect the live AWG descriptors. On Android the
+// transport protects them inside Bind.Open, before sending the first packet.
 func (s *Session) SocketFds() (v4 int, v6 int) {
 	s.mu.Lock()
 	bind := s.bind

@@ -299,3 +299,10 @@ func (o *ownedFd) Diagnostics() protocol.TunnelDiagnostics {
 	}
 	return protocol.TunnelDiagnostics{}
 }
+
+func (o *ownedFd) CheckProxyPath(ctx context.Context) protocol.PathCheck {
+	if checker, ok := o.Tunnel.(protocol.PathChecker); ok {
+		return checker.CheckProxyPath(ctx)
+	}
+	return protocol.PathCheck{Stage: "proxy", Result: "unavailable"}
+}

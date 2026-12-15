@@ -58,10 +58,8 @@ func caelo_wait_stable_proxy_fd(timeoutMs C.int) *C.char {
 // caelo_socket_fds reports the sockets carrying tunnel traffic, so the host can
 // exclude them from its own routing.
 //
-// On Android that is VpnService.protect. This never fails: either descriptor
-// may come back as -1, on a device without that address family or before the
-// bind has opened, and the caller simply skips it. Treating that as an error
-// would refuse to connect on a working network.
+// A missing descriptor is returned as -1. The Android service registers
+// its protector before establishing the interface, including for Xray.
 //
 //export caelo_socket_fds
 func caelo_socket_fds() *C.char {

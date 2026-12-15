@@ -355,9 +355,9 @@
     "description": "Switch that turns diagnostic recording on."
   },
   "diagnosticLogNote": "Off by default. Logs stay on this device. Exports contain server names, profiles, network type and traffic counters. Keys, addresses and links are hidden.",
-  "trafficChecking": "Checking…",
+  "trafficChecking": "Checking internet access",
   "trafficVerified": "Internet access through the VPN verified",
-  "trafficNoReply": "VPN is active, but the test sites did not respond.",
+  "trafficNoReply": "Internet access could not be confirmed. VPN traffic checks failed.",
   "trafficNotVerified": "VPN is active. Traffic through the tunnel has not been confirmed.",
   "trafficDnsIssue": "The IP address responded, but DNS could not resolve the host name.",
   "trafficPartial": "Only some routes use the VPN. Internet check skipped.",
@@ -506,7 +506,7 @@
   "@subscriptionGone": {
     "description": "Connecting failed and the subscription server said the link is unknown: revoked or expired (#106)."
   },
-  "connectionLost": "The server stopped answering, and no other one did either.",
+  "connectionLost": "The server stopped responding. Check your connection or choose another server.",
   "serverMaintenance": "Under maintenance",
   "serverNotIssued": "Not available right now: the server did not issue a connection",
   "chosenServerRemoved": "{name} was removed from your subscription. Pick another server, or press again to connect automatically.",

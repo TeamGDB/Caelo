@@ -582,14 +582,14 @@ class AppLocalizationsRu extends AppLocalizations {
       'По умолчанию выключено. Журнал хранится на устройстве. В выгрузке видны названия серверов, профили, тип сети и счётчики трафика. Ключи, адреса и ссылки скрыты.';
 
   @override
-  String get trafficChecking => 'Проверка…';
+  String get trafficChecking => 'Проверяем интернет';
 
   @override
   String get trafficVerified => 'Интернет через VPN проверен';
 
   @override
   String get trafficNoReply =>
-      'VPN активен, но проверочные адреса не ответили.';
+      'Нет подтверждения доступа в интернет. Проверки через VPN не прошли.';
 
   @override
   String get trafficNotVerified =>
@@ -771,7 +771,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get connectionLost =>
-      'Сервер перестал отвечать, а другие тоже не ответили.';
+      'Сервер перестал отвечать. Проверьте подключение или выберите другой сервер.';
 
   @override
   String get serverMaintenance => 'На обслуживании';
