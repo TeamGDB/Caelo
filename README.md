@@ -21,8 +21,8 @@ protocol is.
 
 ---
 
-> **Early development.** The tunnel works. Nothing else is finished, and there are no
-> releases yet.
+> **Early development.** Download the [latest release](https://github.com/TeamGDB/Caelo/releases/latest)
+> or read the [release notes](https://github.com/TeamGDB/Caelo/releases).
 
 ## What it is
 
@@ -198,8 +198,8 @@ endpoint's rather than yours, it worked.
 | macOS | `.dmg` |
 | Windows | installer, portable `.zip` |
 
-Four Linux formats because "Linux" is not one thing. Nothing produced is signed or
-notarised yet, and an unsigned build must never be handed to anyone as a release.
+See the [signing guide](docs/signing.md) for platform-specific signing and
+notarisation details. Windows builds currently ship without Authenticode signatures.
 
 On Linux the `.deb` and `.rpm` add whoever installed them to the `caelo` group, which is
 what lets the app reach its service: the user behind `sudo` or `pkexec`, or, when a

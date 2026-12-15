@@ -52,7 +52,7 @@ service against our own infrastructure, and social engineering of the maintainer
 
 ## Supported versions
 
-Only the latest release is supported. There are no releases yet.
+Only the [latest release](https://github.com/TeamGDB/Caelo/releases/latest) is supported.
 
 ## Safe harbour
 
