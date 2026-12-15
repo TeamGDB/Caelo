@@ -116,12 +116,16 @@ func Apply(state *State, cfg Config) error {
 	}
 
 	unspecified := netip.IPv4Unspecified()
-	for _, half := range []netip.Prefix{
-		netip.PrefixFrom(unspecified, 1),
-		netip.PrefixFrom(netip.AddrFrom4([4]byte{128, 0, 0, 0}), 1),
-	} {
-		if err := luid.AddRoute(half, unspecified, 0); err != nil {
-			return fmt.Errorf("routing %s into the tunnel: %w", half, err)
+	routes := cfg.routes
+	if len(routes) == 0 {
+		routes = []netip.Prefix{
+			netip.PrefixFrom(unspecified, 1),
+			netip.PrefixFrom(netip.AddrFrom4([4]byte{128, 0, 0, 0}), 1),
+		}
+	}
+	for _, route := range routes {
+		if err := luid.AddRoute(route, unspecified, 0); err != nil {
+			return fmt.Errorf("adding a tunnel route: %w", err)
 		}
 	}
 

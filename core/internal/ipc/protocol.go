@@ -6,6 +6,8 @@
 // head is one nobody can review.
 package ipc
 
+import "github.com/TeamGDB/Caelo/core/internal/split"
+
 // SocketPath is where the service listens on Linux.
 //
 // Under /run rather than /tmp: /tmp is world-writable, so an attacker could
@@ -38,10 +40,12 @@ const ProtocolVersion = 1
 
 // Command names. Anything else is refused.
 const (
-	CommandConnect    = "connect"
-	CommandDisconnect = "disconnect"
-	CommandStatus     = "status"
-	CommandVersion    = "version"
+	CommandConnect = "connect"
+	// Older services must refuse the command instead of ignoring its policy.
+	CommandConnectSplit = "connect_split"
+	CommandDisconnect   = "disconnect"
+	CommandStatus       = "status"
+	CommandVersion      = "version"
 )
 
 // Request is one command from the app.
@@ -59,7 +63,8 @@ type Request struct {
 	// socket rather than by path: the service runs as root and would happily
 	// read any file it were pointed at, which turns "connect" into "read any
 	// file on this machine".
-	Config string `json:"config,omitempty"`
+	Config string        `json:"config,omitempty"`
+	Split  *split.Policy `json:"split,omitempty"`
 }
 
 // Response is what the service answers.
@@ -68,6 +73,7 @@ type Response struct {
 	Error string `json:"error,omitempty"`
 
 	Up         bool   `json:"up,omitempty"`
+	Split      bool   `json:"split,omitempty"`
 	Interface  string `json:"interface,omitempty"`
 	Endpoint   string `json:"endpoint,omitempty"`
 	Protocol   string `json:"protocol,omitempty"`

@@ -229,7 +229,7 @@ func serve(conn net.Conn, controller *systunnel.Controller) {
 	// commands would need its own state machine, and there is nothing here
 	// worth that.
 	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 0, 64*1024), 256*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), 768*1024)
 	if !scanner.Scan() {
 		return
 	}
@@ -276,8 +276,11 @@ func handle(request ipc.Request, controller *systunnel.Controller) ipc.Response 
 	case ipc.CommandStatus:
 		return fromStatus(controller.Status())
 
-	case ipc.CommandConnect:
-		status, err := controller.Start(request.Config)
+	case ipc.CommandConnect, ipc.CommandConnectSplit:
+		if (request.Command == ipc.CommandConnectSplit) != (request.Split != nil) {
+			return ipc.Response{Error: "invalid split policy"}
+		}
+		status, err := controller.StartWithPolicy(request.Config, request.Split)
 		if err != nil {
 			log.Printf("connect failed: %v", err)
 			return ipc.Response{Error: err.Error()}
@@ -304,6 +307,7 @@ func fromStatus(status systunnel.Status) ipc.Response {
 	return ipc.Response{
 		OK:         true,
 		Up:         status.Up,
+		Split:      status.Split,
 		Interface:  status.Interface,
 		Endpoint:   status.Endpoint,
 		Protocol:   status.Protocol,

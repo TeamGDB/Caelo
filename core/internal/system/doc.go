@@ -12,6 +12,13 @@
 // remembered on macOS is not what has to be remembered on Linux.
 package system
 
+import (
+	"net/netip"
+	"runtime"
+
+	"github.com/TeamGDB/Caelo/core/internal/split"
+)
+
 // Config describes the tunnel the routes should point at.
 //
 // Declared once rather than per platform: three copies of the same five fields
@@ -40,4 +47,40 @@ type Config struct {
 	// DNS is what to resolve with while the tunnel is up. These must be
 	// reachable through it.
 	DNS []string
+
+	// Empty for the normal full tunnel. Every split route belongs to the
+	// temporary interface, leaving no physical exceptions to clean up.
+	routes []netip.Prefix
+}
+
+// SetSplit prepares the routes before making any system changes. Desktop
+// tunnels currently carry IPv4 only. The endpoint already has a pinned /32.
+func (cfg *Config) SetSplit(policy *split.Policy, allowed []string) error {
+	if policy == nil {
+		return nil
+	}
+	if runtime.GOOS == "darwin" {
+		return split.ErrRoutes
+	} // The macOS app uses NetworkExtension.
+	plan, err := policy.Routes(split.Network{Allowed: allowed, Addresses: []string{cfg.Address}, DNS: cfg.DNS})
+	if err != nil {
+		return err
+	}
+	endpoint, err := netip.ParseAddr(cfg.EndpointHost)
+	if err != nil {
+		return split.ErrRoutes
+	}
+	pinned := netip.PrefixFrom(endpoint.Unmap(), 32)
+	for _, p := range plan.Included {
+		if !p.Addr().Is4() || p.Bits() == 0 {
+			return split.ErrRoutes
+		}
+		if p != pinned {
+			cfg.routes = append(cfg.routes, p)
+		}
+	}
+	if len(cfg.routes) == 0 {
+		return split.ErrRoutes
+	}
+	return nil
 }
