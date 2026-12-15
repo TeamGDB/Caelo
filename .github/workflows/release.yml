@@ -72,6 +72,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -101,7 +102,7 @@ jobs:
             exit 1
           fi
 
-      - run: ./scripts/build-android.sh release
+      - run: ./scripts/ci-gradle-retry.sh ./scripts/build-android.sh release
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
           CAELO_KEYSTORE: ${{ runner.temp }}/caelo-release.jks
@@ -112,7 +113,7 @@ jobs:
       # The bundle as well as the APKs: stores want one, everyone else wants
       # the other, and sideloading wants the universal APK because whoever
       # passes the file on does not know what is at the far end.
-      - run: flutter build appbundle --release
+      - run: ./scripts/ci-gradle-retry.sh flutter build appbundle --release
         env:
           CAELO_KEYSTORE: ${{ runner.temp }}/caelo-release.jks
           CAELO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
