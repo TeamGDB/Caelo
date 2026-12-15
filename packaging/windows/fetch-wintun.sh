@@ -36,7 +36,14 @@ else
 fi
 mv "$WORK/wintun.zip.unverified" "$WORK/wintun.zip"
 
-unzip -q -o "$WORK/wintun.zip" -d "$WORK"
+# Windows runners have PowerShell but may lack Info-ZIP. Keep the path out
+# of the command text so spaces and quotes in the temp directory work.
+if command -v cygpath >/dev/null && command -v powershell >/dev/null; then
+  WINTUN_WORK="$(cygpath -w "$WORK")" powershell -NoProfile -NonInteractive -Command \
+    'Expand-Archive -LiteralPath (Join-Path $env:WINTUN_WORK "wintun.zip") -DestinationPath $env:WINTUN_WORK -ErrorAction Stop'
+else
+  unzip -q -o "$WORK/wintun.zip" -d "$WORK"
+fi
 install -d "$DEST"
 install -m 0644 "$WORK/wintun/bin/$ARCH/wintun.dll" "$DEST/wintun.dll"
 

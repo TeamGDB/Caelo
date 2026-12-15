@@ -60,6 +60,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
@@ -69,7 +70,7 @@ jobs:
 
       - run: flutter pub get
 
-      - run: ./scripts/build-android.sh debug
+      - run: ./scripts/ci-gradle-retry.sh ./scripts/build-android.sh debug
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
 
@@ -276,6 +277,15 @@ jobs:
         run: |
           test -f build/windows/x64/runner/Debug/caelo.dll
           test -f core/build/caelo-service.exe
+
+      - name: Verify the pinned Windows adapter and its licence
+        shell: bash
+        run: |
+          output="$(mktemp -d)"
+          trap 'rm -rf "$output"' EXIT
+          ./packaging/windows/fetch-wintun.sh amd64 "$output"
+          test -s "$output/wintun.dll"
+          test -s "$output/wintun-LICENSE.txt"
 
       - name: Compile both Inno Setup installer variants
         shell: pwsh
