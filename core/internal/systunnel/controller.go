@@ -26,12 +26,14 @@ import (
 	"github.com/TeamGDB/Caelo/core/internal/protocol"
 	_ "github.com/TeamGDB/Caelo/core/internal/protocol/all"
 	"github.com/TeamGDB/Caelo/core/internal/rtt"
+	"github.com/TeamGDB/Caelo/core/internal/split"
 	"github.com/TeamGDB/Caelo/core/internal/system"
 )
 
 // Status describes what the controller is currently doing.
 type Status struct {
 	Up         bool   `json:"up"`
+	Split      bool   `json:"split,omitempty"`
 	Interface  string `json:"interface,omitempty"`
 	Endpoint   string `json:"endpoint,omitempty"`
 	Protocol   string `json:"protocol,omitempty"`
@@ -78,6 +80,10 @@ func New(verbose bool) *Controller {
 // routes fighting over the same default, and whichever lost would leave its
 // routes behind.
 func (c *Controller) Start(configText string) (*Status, error) {
+	return c.StartWithPolicy(configText, nil)
+}
+
+func (c *Controller) StartWithPolicy(configText string, policy *split.Policy) (*Status, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -89,7 +95,7 @@ func (c *Controller) Start(configText string) (*Status, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading configuration: %w", err)
 		}
-		return c.startRegistered(node)
+		return c.startRegistered(node, policy)
 	}
 
 	cfg, err := awg.Parse(configText)
@@ -156,6 +162,9 @@ func (c *Controller) Start(configText string) (*Status, error) {
 		DNS:          dns,
 	}
 
+	if err := network.SetSplit(policy, cfg.Peer.AllowedIPs); err != nil {
+		return fail(err)
+	}
 	if err := system.Apply(state, network); err != nil {
 		// Apply changes things before it fails. Unwinding here rather than
 		// leaving it to the caller means a failed Start cannot leave the
@@ -188,6 +197,7 @@ func (c *Controller) Start(configText string) (*Status, error) {
 	c.state = state
 	c.network = network
 	c.status = Status{
+		Split:      policy != nil,
 		Up:         true,
 		Interface:  name,
 		Endpoint:   cfg.Peer.Endpoint,
