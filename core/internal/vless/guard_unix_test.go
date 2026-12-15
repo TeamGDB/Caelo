@@ -103,6 +103,40 @@ func TestStartupHoldsDeviceTrafficUntilVerified(t *testing.T) {
 	}
 }
 
+func TestAndroidDescriptorOwnerForwardsStartupAndPreservesRawFrames(t *testing.T) {
+	host, tun := socketFiles(t)
+	g, err := newPacketGuard(int(tun.Fd()), 0, netip.AddrPort{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	live := &guardedTunnel{instance: &instance{}, guard: g, deferredIPv6: true}
+	owner := &ownedFd{Tunnel: live}
+	verifier, ok := any(owner).(protocol.VerifiableTunnel)
+	if !ok {
+		t.Fatal("Android dropped the startup verifier")
+	}
+	packet := []byte{0x45, 1, 2, 3}
+	if err := writePacket(host, packet); err != nil {
+		t.Fatal(err)
+	}
+	if verifier.VerifyStartup(time.Second, func(context.Context, protocol.ProxyDial) bool { return false }) {
+		t.Fatal("failed proof opened the tunnel")
+	}
+	if !verifier.VerifyStartup(time.Second, func(context.Context, protocol.ProxyDial) bool { return true }) {
+		t.Fatal("live proof failed")
+	}
+	fd, err := unix.Dup(g.FD())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := os.NewFile(uintptr(fd), "android-engine")
+	defer engine.Close()
+	if !bytes.Equal(readPacketTest(t, engine), packet) {
+		t.Fatal("unexpected Android frame prefix")
+	}
+}
+
 func TestStartupCloseCancelsLiveProof(t *testing.T) {
 	_, tun := socketFiles(t)
 	g, err := newPacketGuard(int(tun.Fd()), 4, netip.AddrPort{}, true)

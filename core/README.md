@@ -82,7 +82,8 @@ standard library.
 ### VLESS address families on hosted devices
 
 Before Android or an Apple packet extension creates its interface, `caelo_describe`
-pins the endpoint. For masked VLESS on iOS, the live Xray instance checks IPv6
+pins the endpoint. For masked VLESS on iOS and masked XHTTP on Android,
+the live Xray instance checks IPv6
 once the tunnel has passed its startup check and the phone requests IPv6.
 Other hosted clients check during preparation. Two explicit IPv6
 destinations receive certificate-verified TLS handshakes. Either success enables
@@ -91,10 +92,12 @@ Validation and subscription parsing remain network-free. The prepared configurat
 is consumed once by the matching `caelo_connect_fd`, expires after 30 seconds, and
 is invalidated by cancellation or a new preparation.
 
-Android advertises only the supported family in `VpnService.Builder`: omitting IPv6
+When preparation determines the exit is IPv4-only, Android advertises only
+the supported family in `VpnService.Builder`. Omitting IPv6
 addresses, routes and DNS leaves that family blocked by Android, with no bypass
 ([VpnService.Builder contract](https://developer.android.com/reference/android/net/VpnService.Builder#allowFamily(int))).
-Apple keeps its IPv6 capture route. When IPv6 is unconfirmed, a packet guard returns
+Apple and Android's live XHTTP startup keep the IPv6 capture route.
+When IPv6 is unconfirmed, a packet guard returns
 ICMPv6 no-route errors before Xray can accept TCP, allowing browser IPv4 fallback.
 The guard never sends those packets outside the VPN. A direct unprepared Android
 attach uses the same guard. Desktop system-tunnel IPv6 blocking is unchanged.
@@ -219,9 +222,9 @@ profile test once within 60 seconds. It checks the exact configuration
 digest, saved profile, network and settings revisions after subscription
 sync. Automatic server selection still probes its candidates independently.
 
-On iOS, a manually selected XHTTP node with a single configuration can
-start the first automatic TCP profile directly in the packet extension.
-Without a recent manual result, the extension verifies its live Xray before
+On iOS and Android, a manually selected XHTTP node with a single configuration
+can start the first automatic TCP profile directly in the system VPN.
+Without a recent manual result, the client verifies its live Xray before
 forwarding device packets. The optional extended check runs the same four
 HTTPS requests and two new TLS streams on that instance within 28 seconds.
 It retains the working transport on success. A rejected startup can trigger

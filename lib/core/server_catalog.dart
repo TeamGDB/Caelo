@@ -1060,7 +1060,7 @@ class ServerSelectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// iOS can keep the first successful XHTTP connection in the extension.
+  /// Mobile clients can keep the first successful XHTTP connection in the VPN.
   /// Only use this for one unambiguous endpoint and a pinned server.
   Future<PreparedConnection?> _tryLiveXHttp(
     SubscriptionServerCatalog source,

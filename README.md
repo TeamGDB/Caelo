@@ -74,9 +74,9 @@ This option is off by default.
 After a successful profile test, start the VPN from the home screen.
 For one minute, the first connection to that manually selected server can
 reuse the test if the network, configuration and profile are unchanged.
-The system VPN still checks its own connection. On iPhone, select an XHTTP
+The system VPN still checks its own connection. On iPhone or Android, select an XHTTP
 server with a single configuration and press **Connect** with profile
-auto-selection enabled to test the first profile in the VPN extension.
+auto-selection enabled to test the first profile inside the system VPN.
 
 ## Platforms
 

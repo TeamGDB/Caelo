@@ -20,7 +20,7 @@ import 'tunnel.dart';
 /// So the split is the opposite of macOS: there, the privileged half does the
 /// networking and the core rides along; here, the system does the networking
 /// and the core does nothing else.
-class AndroidTunnelClient implements TunnelClient {
+class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
   AndroidTunnelClient() {
     _channel.setMethodCallHandler(_onPlatformCall);
     unawaited(_adoptExistingTunnel());
@@ -33,6 +33,9 @@ class AndroidTunnelClient implements TunnelClient {
 
   /// How long a VLESS node has to carry its first request through the server.
   static const proofTimeout = Duration(seconds: 15);
+  static const extendedProofTimeout = Duration(seconds: 28);
+  int _generation = 0;
+  Future<void>? _attaching;
 
   final _controller = StreamController<TunnelStatus>.broadcast();
 
@@ -80,8 +83,9 @@ class AndroidTunnelClient implements TunnelClient {
     // descriptor that no longer carries anything, so being told is the only way
     // the screen stops claiming to be connected.
     if (call.method == 'revoked') {
+      _generation++;
       Diagnostics.record('the system revoked the tunnel');
-      await CoreLibrary.disconnectFd().catchError((_) {});
+      await _release();
       _emit(const TunnelStatus(phase: TunnelPhase.disconnected));
     }
   }
@@ -89,7 +93,7 @@ class AndroidTunnelClient implements TunnelClient {
   Future<void> _adoptExistingTunnel() async {
     try {
       final running = await _channel.invokeMethod<bool>('isRunning');
-      if (running == true) {
+      if (running == true && _generation == 0) {
         _emit(const TunnelStatus(phase: TunnelPhase.connected));
       }
     } on Object catch (error, stack) {
@@ -102,14 +106,24 @@ class AndroidTunnelClient implements TunnelClient {
   }
 
   @override
-  Future<void> connect() async {
+  Future<void> connect() => _connect();
+
+  @override
+  Future<void> connectProfile(String config, {required bool extended}) =>
+      _connect(profile: config, extended: extended);
+
+  Future<void> _connect({String? profile, bool extended = false}) async {
     if (_current.phase == TunnelPhase.connecting) return;
 
+    final generation = ++_generation;
+    bool cancelled() => generation != _generation;
+    var proofFailed = false;
     _emit(const TunnelStatus(phase: TunnelPhase.connecting));
     Diagnostics.record('connect requested');
 
     try {
-      final configText = await ConfigStore.readForConnection();
+      final configText = profile ?? await ConfigStore.readForConnection();
+      if (cancelled()) return;
       if (configText == null) {
         // Nothing to connect to is not a failure of the tunnel. Saying "could
         // not connect" would send someone hunting for a network problem that
@@ -122,12 +136,14 @@ class AndroidTunnelClient implements TunnelClient {
       // refusal is a decision, not an error, so it reads as still disconnected
       // rather than as something having gone wrong.
       final permitted = await _channel.invokeMethod<bool>('prepare');
+      if (cancelled()) return;
       if (permitted != true) {
         _emit(const TunnelStatus.disconnected());
         return;
       }
 
       final description = await CoreLibrary.describe(configText);
+      if (cancelled()) return;
       Diagnostics.tunnelStart(configText);
       final protocol = TunnelProtocol.fromCore(description);
       Diagnostics.record(
@@ -135,19 +151,29 @@ class AndroidTunnelClient implements TunnelClient {
         'mtu ${description['mtu']}, obfuscated ${description['obfuscated']}',
       );
 
-      final fd = await _channel.invokeMethod<int>('establish', {
-        'addresses': (description['addresses'] as List?)?.cast<String>() ?? [],
-        'routes': (description['allowed_ips'] as List?)?.cast<String>() ?? [],
-        'dns': (description['dns'] as List?)?.cast<String>() ?? [],
-        'mtu': description['mtu'] as int? ?? 1420,
-      });
-      if (fd == null || fd < 0) {
-        throw StateError('the system did not provide a tunnel descriptor');
+      Future<void> attach() async {
+        final fd = await _channel.invokeMethod<int>('establish', {
+          'addresses':
+              (description['addresses'] as List?)?.cast<String>() ?? [],
+          'routes': (description['allowed_ips'] as List?)?.cast<String>() ?? [],
+          'dns': (description['dns'] as List?)?.cast<String>() ?? [],
+          'mtu': description['mtu'] as int? ?? 1420,
+        });
+        if (fd == null || fd < 0) {
+          throw StateError('the system did not provide a tunnel descriptor');
+        }
+
+        Diagnostics.record('system provided tun descriptor $fd');
+        await CoreLibrary.connectFd(fd, configText);
+        Diagnostics.record('core adopted the descriptor');
       }
 
-      Diagnostics.record('system provided tun descriptor $fd');
-      await CoreLibrary.connectFd(fd, configText);
-      Diagnostics.record('core adopted the descriptor');
+      try {
+        await (_attaching = attach());
+      } finally {
+        _attaching = null;
+      }
+      if (cancelled()) return;
 
       // Belt to the braces of excluding this app from its own routes, and
       // advisory for the same reason: a device that refuses it still has a
@@ -172,12 +198,23 @@ class AndroidTunnelClient implements TunnelClient {
       // VLESS has no handshake; the core waits for a request to come back
       // through the server instead, which is a whole round trip out of the
       // exit and takes longer than one packet and its answer.
-      final wait = protocol == TunnelProtocol.vless
+      if (cancelled()) return;
+      final wait = extended
+          ? extendedProofTimeout
+          : protocol == TunnelProtocol.vless
           ? proofTimeout
           : handshakeTimeout;
-      final shook = await CoreLibrary.waitHandshakeFd(wait);
+      Diagnostics.event('proof_start', {
+        'extended': extended,
+        'timeout_ms': wait.inMilliseconds,
+      });
+      final shook = await CoreLibrary.waitHandshakeFd(wait, extended: extended);
+      if (cancelled()) return;
       if (!shook) {
-        Diagnostics.record('no handshake within ${wait.inSeconds}s');
+        proofFailed = protocol == TunnelProtocol.vless;
+        Diagnostics.event('start_failed', {
+          'reason': proofFailed ? 'proxy_unconfirmed' : 'no_handshake',
+        });
         throw StateError('the server did not complete a handshake');
       }
       Diagnostics.record('handshake completed');
@@ -190,20 +227,36 @@ class AndroidTunnelClient implements TunnelClient {
         ),
       );
     } on Object {
+      if (cancelled()) return;
       // A half-established tunnel would make the next attempt fail for a reason
       // that has nothing to do with why this one did.
-      await CoreLibrary.disconnectFd().catchError((_) {});
+      await _release();
+      if (cancelled()) return;
       await _channel.invokeMethod<void>('stop').catchError((_) {});
-      _emit(const TunnelStatus(phase: TunnelPhase.failed));
+      if (cancelled()) return;
+      _emit(
+        TunnelStatus(
+          phase: TunnelPhase.failed,
+          failure: proofFailed ? TunnelFailure.startupUnconfirmed : null,
+        ),
+      );
     }
+  }
+
+  // A descriptor returned after Stop still has to be adopted and closed.
+  // Do not wait for the extended proof here: closing the guard cancels it.
+  Future<void> _release() async {
+    await _attaching?.catchError((_) {});
+    await CoreLibrary.disconnectFd().catchError((_) {});
   }
 
   @override
   Future<void> disconnect() async {
+    _generation++;
     _emit(const TunnelStatus(phase: TunnelPhase.disconnecting));
     // The core closes the descriptor, so it goes first: stopping the service
     // beneath a device that is still being read is the wrong order.
-    await CoreLibrary.disconnectFd().catchError((_) {});
+    await _release();
     await _channel.invokeMethod<void>('stop').catchError((_) {});
     _emit(const TunnelStatus.disconnected());
   }

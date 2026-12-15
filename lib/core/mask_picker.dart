@@ -317,8 +317,10 @@ class MaskPicker {
         candidates.length,
         confirm,
       );
+      int? lastProgress;
       void report(int? checks) {
         if (stopped()) return;
+        lastProgress = checks;
         if (checks != null) log?.progress(checks);
         onAttempt?.call((
           profile: profile,
@@ -363,6 +365,15 @@ class MaskPicker {
       if (exact != null && result['latency_ms'] is! num) {
         log?.end('missing_latency', reply: result);
         continue;
+      }
+      // The native job can finish and release its progress counter between
+      // two polls. Publish the confirmed final count before saving the pick.
+      if (confirm && lastProgress != stabilityChecks) {
+        report(stabilityChecks);
+        if (stopped()) {
+          log?.end('cancelled');
+          return null;
+        }
       }
       // Short background samples must not promote a profile while extended
       // verification is enabled, even if the first request succeeded.

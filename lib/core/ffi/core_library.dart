@@ -532,16 +532,19 @@ abstract final class CoreLibrary {
   /// Android calls the tunnel up the moment the descriptor is adopted, which is
   /// before a single packet has reached the server. Saying "connected" then is
   /// saying it over a tunnel that may never carry anything.
-  static Future<bool> waitHandshakeFd(Duration timeout) async {
+  static Future<bool> waitHandshakeFd(
+    Duration timeout, {
+    bool extended = false,
+  }) async {
     final timeoutMs = timeout.inMilliseconds;
     final result = await Isolate.run(() {
       final library = _open();
       return _require(
         _consume(
           library,
-          library.lookupFunction<_WaitNative, _Wait>('caelo_wait_handshake_fd')(
-            timeoutMs,
-          ),
+          library.lookupFunction<_WaitNative, _Wait>(
+            extended ? 'caelo_wait_stable_proxy_fd' : 'caelo_wait_handshake_fd',
+          )(timeoutMs),
         ),
       );
     });

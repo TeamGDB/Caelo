@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/core"
@@ -125,7 +126,7 @@ func (c *config) describeFor(platformName string) protocol.Description {
 	}
 	// На Android отсутствие семейства в Builder блокирует его целиком, в том
 	// числе обход через Wi-Fi. Apple сохраняет маршрут-перехват с отказом в ядре.
-	if platformName == "android" && !c.ipv6Available {
+	if platformName == "android" && !c.ipv6Available && !c.liveStartup(platformName) {
 		d.Addresses = d.Addresses[:1]
 		d.AllowedIPs = d.AllowedIPs[:1]
 	}
@@ -198,7 +199,7 @@ func (c *config) Attach(fd int, mtu int) (_ protocol.Tunnel, resultErr error) {
 	defer tunFdMu.Unlock()
 
 	var guard packetGuard
-	liveStartup := runtime.GOOS == "ios" && c.link.maskID != "" && !c.ipv6Checked
+	liveStartup := c.liveStartup(runtime.GOOS)
 	// Android после Prepare блокирует неподтверждённое семейство в Builder.
 	// При прямом вызове без Prepare нужен тот же перехват, что и на Apple.
 	if !c.ipv6Available && (runtime.GOOS == "darwin" || runtime.GOOS == "ios" || (runtime.GOOS == "android" && !c.ipv6Checked)) {
@@ -264,6 +265,12 @@ func (o *ownedFd) Close() {
 		o.Tunnel.Close()
 		closeFd(o.fd)
 	})
+}
+
+// Forward the optional startup proof through the Android descriptor owner.
+func (o *ownedFd) VerifyStartup(timeout time.Duration, verify protocol.StartupVerifier) bool {
+	t, ok := o.Tunnel.(protocol.VerifiableTunnel)
+	return ok && t.VerifyStartup(timeout, verify)
 }
 
 func (c *config) Create(name string, mtu int) (protocol.Tunnel, string, error) {

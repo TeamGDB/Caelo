@@ -132,7 +132,8 @@ void main() {
       expect(result?['latency_ms'], 21);
       expect(sent, hasLength(5));
       expect(updates.last.number, 5);
-      expect(updates.last.checks, 3);
+      expect(updates.last.checks, 4);
+      expect(updates.where((s) => s.checks == 4), hasLength(1));
       expect(updates.where((s) => s.checks == 0), hasLength(5));
       expect(await picker.forConnection(_awg, mode), sent.last);
     },

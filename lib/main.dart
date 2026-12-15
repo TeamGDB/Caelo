@@ -112,7 +112,8 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
   late bool _accessGranted = widget.accessGranted;
   late final ServerSelectionController _servers = ServerSelectionController(
     widget.serverCatalog ?? SubscriptionServerCatalog(),
-    liveXHttp: Platform.isIOS && widget.tunnelClient == null,
+    liveXHttp:
+        (Platform.isIOS || Platform.isAndroid) && widget.tunnelClient == null,
   );
 
   // The only place a TunnelClient implementation is named. What it dials is
