@@ -54,7 +54,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // The core owns the format. A second parser on this side would
         // eventually disagree with the one that actually dials, and this is
         // the side nobody would be testing.
-        guard let described = call({ caelo_describe(strdup(config)) }) else {
+        guard let input = strdup(config) else { throw NEVPNError(.configurationInvalid) }
+        defer { free(input) }
+        guard var described = call({ caelo_describe(input) }) else {
             throw NEVPNError(.configurationInvalid)
         }
         guard described["ok"] as? Bool == true else {
@@ -62,13 +64,16 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             throw NEVPNError(.configurationInvalid)
         }
 
-        note("event=configuration mtu=\(described["mtu"] ?? "?") routes=\((described["allowed_ips"] as? [String])?.count ?? 0) dns_count=\((described["dns"] as? [String])?.count ?? 0)")
-
         do {
+            try applySplit(to: &described)
+            note("event=configuration mtu=\(described["mtu"] ?? "?") routes=\((described["allowed_ips"] as? [String])?.count ?? 0) dns_count=\((described["dns"] as? [String])?.count ?? 0)")
             try await setTunnelNetworkSettings(settings(from: described))
             note("network settings applied")
         } catch {
-            fault("the system rejected the network settings: \(error)")
+            if splitSnapshot != nil, let value = options?["caeloStart"] as? String, let id = UUID(uuidString: value) {
+                StartupFailure.split?.record(id)
+            }
+            fault("the system rejected the network settings, code=\((error as NSError).code)")
             throw error
         }
 
@@ -81,7 +86,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             throw NEVPNError(.connectionFailed)
         }
 
-        let started = call { caelo_connect_fd(Int32(fd), strdup(config)) }
+        let started = call { caelo_connect_fd(Int32(fd), input) }
         guard started?["ok"] as? Bool == true else {
             fault("the core could not adopt the descriptor: \(started?["error"] ?? "no reason given")")
             throw NEVPNError(.connectionFailed)
@@ -134,7 +139,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func snapshot(_ reason: String) {
-        if let status = call({ caelo_diagnostics_fd() }) { note("state (\(reason)): \(TunnelReport.summary(status))") }
+        if let status = routedStatus({ caelo_diagnostics_fd() }) { note("state (\(reason)): \(TunnelReport.summary(status))") }
         if let core = call({ caelo_log() }), let lines = core["lines"] as? [String] {
             TunnelLog.core(Array(lines.suffix(60)))
         }
@@ -172,7 +177,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             return Data("ok".utf8)
         case "diagnostics":
             let core = call { caelo_log() }
-            let status = call { caelo_diagnostics_fd() }
+            let status = routedStatus { caelo_diagnostics_fd() }
             return try? JSONSerialization.data(withJSONObject: ["lines": core?["lines"] as? [String] ?? [], "status": status ?? [:]])
         case "clearLog":
             _ = call { caelo_clear_log() }
@@ -182,7 +187,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let payload = call({ caelo_log() }) else { return nil }
             return try? JSONSerialization.data(withJSONObject: payload)
         case "status":
-            guard let payload = call({ caelo_status_fd() }) else { return nil }
+            guard let payload = routedStatus({ caelo_status_fd() }) else { return nil }
             return try? JSONSerialization.data(withJSONObject: payload)
         default:
             return nil
@@ -226,6 +231,47 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return proto?.providerConfiguration?["config"] as? String
     }
 
+    private var splitSnapshot: Any? {
+        (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["split"]
+    }
+
+    // The core knows the peer's allowed IPs. Only this process knows what
+    // NetworkExtension actually captures, so don't prove VPN health with a
+    // device request which might have gone direct.
+    private func routedStatus(_ body: () -> UnsafeMutablePointer<CChar>?) -> [String: Any]? {
+        guard var status = call(body) else { return nil }
+        if splitSnapshot != nil { status["full_ipv4"] = false }
+        return status
+    }
+
+    private func applySplit(to described: inout [String: Any]) throws {
+        guard let snapshot = splitSnapshot else { return }
+        guard let data = snapshot as? NSData,
+              let raw = try? data.decompressed(using: .lzfse),
+              let policy = try? JSONSerialization.jsonObject(with: raw as Data) else {
+            throw NEVPNError(.configurationInvalid)
+        }
+        var addresses = described["addresses"] as? [String] ?? []
+        if described["protocol"] == nil { addresses.removeAll { $0.contains(":") } }
+        let network: [String: Any] = [
+            "policy": policy, "exclusions": true, "addresses": addresses,
+            "allowed_ips": described["allowed_ips"] as? [String] ?? [],
+            "dns": described["dns"] as? [String] ?? []
+        ]
+        let json = try JSONSerialization.data(withJSONObject: network)
+        guard let input = strdup(String(decoding: json, as: UTF8.self)) else { throw NEVPNError(.configurationInvalid) }
+        defer { free(input) }
+        guard let plan = call({ caelo_split_routes(input) }),
+              plan["ok"] as? Bool == true, let included = plan["included"] as? [String], !included.isEmpty else {
+            fault("split routes rejected")
+            throw NEVPNError(.configurationInvalid)
+        }
+        let excluded = plan["excluded"] as? [String] ?? []
+        described["allowed_ips"] = included
+        described["excluded_ips"] = excluded
+        note("event=split_routes included=\(included.count) excluded=\(excluded.count)")
+    }
+
     /// Turns what the core said into what the system wants to hear.
     private func settings(from described: [String: Any]) -> NEPacketTunnelNetworkSettings {
         // Set only for a protocol other than AmneziaWG (VLESS). Everything
@@ -262,6 +308,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             ipv4.includedRoutes = ((described["allowed_ips"] as? [String]) ?? [])
                 .filter { !$0.contains(":") }
                 .compactMap(Self.route)
+            ipv4.excludedRoutes = (described["excluded_ips"] as? [String])?
+                .filter { !$0.contains(":") }.compactMap(Self.route)
             settings.ipv4Settings = ipv4
         }
 
@@ -277,6 +325,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             ipv6.includedRoutes = ((described["allowed_ips"] as? [String]) ?? [])
                 .filter { $0.contains(":") }
                 .compactMap(Self.route6)
+            ipv6.excludedRoutes = (described["excluded_ips"] as? [String])?
+                .filter { $0.contains(":") }.compactMap(Self.route6)
             settings.ipv6Settings = ipv6
         }
 

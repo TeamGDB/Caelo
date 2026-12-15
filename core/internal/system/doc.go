@@ -59,9 +59,10 @@ func (cfg *Config) SetSplit(policy *split.Policy, allowed []string) error {
 	if policy == nil {
 		return nil
 	}
+	// The macOS app uses NetworkExtension instead of the service.
 	if runtime.GOOS == "darwin" {
 		return split.ErrRoutes
-	} // The macOS app uses NetworkExtension.
+	}
 	plan, err := policy.Routes(split.Network{Allowed: allowed, Addresses: []string{cfg.Address}, DNS: cfg.DNS})
 	if err != nil {
 		return err

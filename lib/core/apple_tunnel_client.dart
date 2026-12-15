@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'config_store.dart';
 import 'diagnostics.dart';
 import 'ffi/core_library.dart';
+import 'split_tunnel.dart';
 import 'tunnel.dart';
 
 /// A [TunnelClient] that asks the system to run the tunnel.
@@ -63,14 +64,15 @@ class AppleTunnelClient implements TunnelClient, LiveProfileClient {
       'connected' => TunnelPhase.connected,
       'connecting' || 'reasserting' => TunnelPhase.connecting,
       'disconnecting' => TunnelPhase.disconnecting,
-      'startupFailed' => TunnelPhase.failed,
+      'startupFailed' || 'splitFailed' => TunnelPhase.failed,
       _ => TunnelPhase.disconnected,
     };
 
     // The provider confirms a failed proof for this start. An ordinary
     // disconnect, including a stop from Settings, must not trigger failover.
     if (phase == TunnelPhase.disconnected &&
-        _current.failure == TunnelFailure.startupUnconfirmed) {
+        (_current.failure == TunnelFailure.startupUnconfirmed ||
+            _current.failure == TunnelFailure.splitRoutes)) {
       return;
     }
     if (_current.failure == TunnelFailure.packetTransportStopped) {
@@ -103,9 +105,11 @@ class AppleTunnelClient implements TunnelClient, LiveProfileClient {
         phase: phase,
         node: phase == TunnelPhase.connected ? _endpoint : null,
         protocol: phase == TunnelPhase.connected ? _protocol : null,
-        failure: phase == TunnelPhase.failed
-            ? TunnelFailure.startupUnconfirmed
-            : null,
+        failure: switch (call.arguments) {
+          'startupFailed' => TunnelFailure.startupUnconfirmed,
+          'splitFailed' => TunnelFailure.splitRoutes,
+          _ => null,
+        },
       ),
     );
     if (!phase.isBusy) _finishStart();
@@ -154,6 +158,8 @@ class AppleTunnelClient implements TunnelClient, LiveProfileClient {
         return;
       }
 
+      final policy = await SplitStore.instance.connectionPolicy();
+      if (_starting != start) return;
       final node = _nodeIn(configText);
       Diagnostics.tunnelStart(configText);
       _endpoint = node.endpoint;
@@ -164,7 +170,13 @@ class AppleTunnelClient implements TunnelClient, LiveProfileClient {
       // answered — that arrives as a status notification.
       await _channel.invokeMethod<void>(
         'connect',
-        extended ? {'config': configText, 'extended': true} : configText,
+        extended || policy != null
+            ? {
+                'config': configText,
+                if (extended) 'extended': true,
+                if (policy != null) 'split': jsonEncode(policy),
+              }
+            : configText,
       );
       // Allow the controller's existing bounded retry to see a provider
       // rejection on automatic selection. Older hosts may omit the event.
@@ -175,7 +187,15 @@ class AppleTunnelClient implements TunnelClient, LiveProfileClient {
     } on Object catch (error) {
       if (_starting != start) return;
       Diagnostics.record('connect failed', error: error);
-      _emit(const TunnelStatus(phase: TunnelPhase.failed));
+      final routes =
+          error is SplitError ||
+          error is PlatformException && error.code == 'split';
+      _emit(
+        TunnelStatus(
+          phase: TunnelPhase.failed,
+          failure: routes ? TunnelFailure.splitRoutes : null,
+        ),
+      );
     } finally {
       if (_starting == start) _finishStart();
     }

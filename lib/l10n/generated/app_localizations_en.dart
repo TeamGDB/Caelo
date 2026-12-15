@@ -9,6 +9,136 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get splitTitle => 'Split tunneling';
+
+  @override
+  String get splitRejected =>
+      'Could not apply routing rules. Choose a smaller list or disable split tunneling.';
+
+  @override
+  String get splitEnable => 'Use split tunneling';
+
+  @override
+  String get splitOn => 'On';
+
+  @override
+  String get splitOff => 'Off';
+
+  @override
+  String get splitWhen => 'Changes apply the next time you connect from Caelo.';
+
+  @override
+  String get splitEmpty => 'Add a list below, then turn on split tunneling.';
+
+  @override
+  String get splitDirect => 'Send listed IPs directly';
+
+  @override
+  String get splitDirectHint => 'Other destinations use the VPN.';
+
+  @override
+  String get splitOnly => 'Only listed IPs use the VPN';
+
+  @override
+  String get splitOnlyHint => 'Everything else goes directly.';
+
+  @override
+  String get splitScope =>
+      'Matches IP addresses. A network may include other sites that share those addresses. VPN DNS stays in the tunnel.';
+
+  @override
+  String get splitLists => 'Destination lists';
+
+  @override
+  String get splitRussia => 'Russian services';
+
+  @override
+  String get splitPreset => 'OpenCCK · Download list';
+
+  @override
+  String get splitLink => 'Add a link';
+
+  @override
+  String get splitFile => 'Import a file';
+
+  @override
+  String get splitManual => 'Enter addresses';
+
+  @override
+  String get splitDomain => 'Look up a domain';
+
+  @override
+  String get splitDomainHint =>
+      'Caelo will ask the current DNS resolver for this domain. Only the IP addresses shown in the preview will be saved. They may change.';
+
+  @override
+  String get splitManualHint =>
+      'Enter IP addresses or CIDR networks, one per line.';
+
+  @override
+  String get splitFormats =>
+      'OpenCCK JSON, sing-box ip_cidr or plain text with IP addresses and CIDR networks. Up to 64 MiB per file.';
+
+  @override
+  String get splitPreview => 'Preview';
+
+  @override
+  String get splitAdd => 'Add list';
+
+  @override
+  String get splitRemove => 'Remove this list?';
+
+  @override
+  String get splitAuto => 'Refresh daily';
+
+  @override
+  String get splitAutoHint =>
+      'While Caelo is open, enabled links refresh once a day. Files stay local.';
+
+  @override
+  String get splitRefresh => 'Refresh';
+
+  @override
+  String get splitStale => 'Refresh failed. Using the last saved list.';
+
+  @override
+  String get splitSaved => 'Saved';
+
+  @override
+  String get splitInvalidUrl =>
+      'Enter an HTTPS list link without a login or password.';
+
+  @override
+  String get splitInvalid =>
+      'No usable IP list. Check the file format and network prefixes.';
+
+  @override
+  String get splitDownload =>
+      'Could not download the list. Check the link and connection.';
+
+  @override
+  String get splitLookup => 'Could not resolve this domain.';
+
+  @override
+  String get splitLimit =>
+      'Use up to 32 lists, 64 MiB per file and 8,192 active prefixes. Try selecting fewer services.';
+
+  @override
+  String get splitStorage =>
+      'Could not read or save the routing settings on this device.';
+
+  @override
+  String get splitReset => 'Reset routing settings';
+
+  @override
+  String get splitConfirmReset =>
+      'Remove all saved lists and turn off split tunneling?';
+
+  @override
+  String get splitSystem =>
+      'Split tunneling requires the Caelo system VPN service. This installation only connects the app.';
+
+  @override
   String get appTitle => 'Caelo';
 
   @override

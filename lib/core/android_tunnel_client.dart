@@ -9,6 +9,7 @@ import 'config_store.dart';
 import 'diagnostics.dart';
 import 'handshake_watchdog.dart';
 import 'ffi/core_library.dart';
+import 'split_tunnel.dart';
 import 'tunnel.dart';
 
 /// A [TunnelClient] that routes the whole device through the tunnel.
@@ -119,6 +120,7 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
     final generation = ++_generation;
     bool cancelled() => generation != _generation;
     var proofFailed = false;
+    var applyingRoutes = false;
     _emit(const TunnelStatus(phase: TunnelPhase.connecting));
     Diagnostics.record('connect requested');
 
@@ -145,6 +147,25 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
 
       final description = await CoreLibrary.describe(configText);
       if (cancelled()) return;
+      applyingRoutes = true;
+      final policy = await SplitStore.instance.connectionPolicy();
+      if (cancelled()) return;
+      applyingRoutes = policy != null;
+      final plan = policy == null
+          ? null
+          : await CoreLibrary.splitRoutes(
+              policy: policy,
+              description: description,
+              exclusions:
+                  await _channel.invokeMethod<bool>('canExcludeRoutes') == true,
+            );
+      if (cancelled()) return;
+      if (plan != null) {
+        Diagnostics.event('split_routes', {
+          'included': (plan['included'] as List).length,
+          'excluded': (plan['excluded'] as List?)?.length ?? 0,
+        });
+      }
       Diagnostics.tunnelStart(configText);
       final protocol = TunnelProtocol.fromCore(description);
       Diagnostics.record(
@@ -156,7 +177,12 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
         final fd = await _channel.invokeMethod<int>('establish', {
           'addresses':
               (description['addresses'] as List?)?.cast<String>() ?? [],
-          'routes': (description['allowed_ips'] as List?)?.cast<String>() ?? [],
+          'routes':
+              ((plan?['included'] ?? description['allowed_ips']) as List?)
+                  ?.cast<String>() ??
+              [],
+          if (plan != null)
+            'excluded': (plan['excluded'] as List?)?.cast<String>() ?? [],
           'dns': (description['dns'] as List?)?.cast<String>() ?? [],
           'mtu': description['mtu'] as int? ?? 1420,
         });
@@ -164,6 +190,7 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
           throw StateError('the system did not provide a tunnel descriptor');
         }
 
+        applyingRoutes = false;
         Diagnostics.record('system provided tun descriptor $fd');
         await CoreLibrary.connectFd(fd, configText);
         Diagnostics.record('core adopted the descriptor');
@@ -241,7 +268,11 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
       _emit(
         TunnelStatus(
           phase: TunnelPhase.failed,
-          failure: proofFailed ? TunnelFailure.startupUnconfirmed : null,
+          failure: applyingRoutes
+              ? TunnelFailure.splitRoutes
+              : proofFailed
+              ? TunnelFailure.startupUnconfirmed
+              : null,
         ),
       );
     }
