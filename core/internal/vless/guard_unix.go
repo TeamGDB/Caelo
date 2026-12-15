@@ -3,9 +3,12 @@
 package vless
 
 import (
+	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -25,16 +28,24 @@ type fdGuard struct {
 	wg                                           sync.WaitGroup
 	closing                                      atomic.Bool
 	failure                                      atomic.Pointer[guardFailure]
-	done                                         chan struct{}
+	ctx                                          context.Context
+	cancel                                       context.CancelFunc
+	ipv6Demand                                   chan struct{}
+	ready                                        chan struct{}
+	release                                      sync.Once
+	firstIPv6, probeIPv6                         sync.Once
+	ipv6Allowed                                  atomic.Bool
 	hostRead, engineWrite, engineRead, hostWrite atomic.Uint64
 	ipv6Filtered, pressure, dropped              atomic.Uint64
 	lastHostRead, lastEngineRead, pressureLogged atomic.Int64
+	peer                                         netip.AddrPort
+	toPeer, tcpStarts, udpPackets                atomic.Uint64
 }
 type guardFailure struct{ message string }
 
 const packetWriteAttempts = 4
 
-func newIPv6Guard(fd, prefix int) (packetGuard, error) {
+func newPacketGuard(fd, prefix int, peer netip.AddrPort, hold bool) (packetGuard, error) {
 	duplicate, err := unix.Dup(fd)
 	if err != nil {
 		return nil, err
@@ -54,7 +65,17 @@ func newIPv6Guard(fd, prefix int) (packetGuard, error) {
 			return nil, err
 		}
 	}
-	g := &fdGuard{original: os.NewFile(uintptr(duplicate), "vpn-guard"), engine: os.NewFile(uintptr(pair[0]), "xray-guard"), pump: os.NewFile(uintptr(pair[1]), "packet-guard"), prefix: prefix, done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	g := &fdGuard{
+		original: os.NewFile(uintptr(duplicate), "vpn-guard"),
+		engine:   os.NewFile(uintptr(pair[0]), "xray-guard"),
+		pump:     os.NewFile(uintptr(pair[1]), "packet-guard"),
+		prefix:   prefix, ctx: ctx, cancel: cancel, ipv6Demand: make(chan struct{}),
+		peer: peer, ready: make(chan struct{}),
+	}
+	if !hold {
+		g.allowTraffic()
+	}
 	g.wg.Add(2)
 	go g.fromHost()
 	go g.fromEngine()
@@ -62,10 +83,34 @@ func newIPv6Guard(fd, prefix int) (packetGuard, error) {
 	return g, nil
 }
 func (g *fdGuard) FD() int               { return int(g.engine.Fd()) }
-func (g *fdGuard) Done() <-chan struct{} { return g.done }
+func (g *fdGuard) Done() <-chan struct{} { return g.ctx.Done() }
 func (g *fdGuard) Failed() bool          { return g.failure.Load() != nil }
+func (g *fdGuard) allowTraffic()         { g.release.Do(func() { close(g.ready) }) }
+
+// Keep rejecting IPv6 locally until the live proxy proves it can carry
+// it. Neither a failed check nor a disconnect releases the capture route.
+func (g *fdGuard) checkIPv6OnDemand(check func(context.Context) bool) {
+	g.probeIPv6.Do(func() {
+		go func() {
+			select {
+			case <-g.Done():
+				return
+			case <-g.ipv6Demand:
+			}
+			ctx, cancel := context.WithTimeout(g.ctx, ipv6ProbeTimeout)
+			defer cancel()
+			if ctx.Err() != nil {
+				return
+			}
+			available := check(ctx) && ctx.Err() == nil
+			g.ipv6Allowed.Store(available)
+			diag.Logf("vless: IPv6 exit available: %t", available)
+		}()
+	})
+}
 func (g *fdGuard) Diagnostics() protocol.TunnelDiagnostics {
 	d := protocol.TunnelDiagnostics{Counters: map[string]uint64{
+		"guard_peer_packets": g.toPeer.Load(), "guard_tcp_starts": g.tcpStarts.Load(), "guard_udp_packets": g.udpPackets.Load(),
 		"guard_host_read_packets": g.hostRead.Load(), "guard_engine_write_packets": g.engineWrite.Load(),
 		"guard_engine_read_packets": g.engineRead.Load(), "guard_host_write_packets": g.hostWrite.Load(),
 		"guard_ipv6_filtered_packets": g.ipv6Filtered.Load(), "guard_write_pressure_events": g.pressure.Load(),
@@ -84,7 +129,7 @@ func (g *fdGuard) stop(err error) {
 			g.failure.Store(&guardFailure{message: err.Error()})
 			diag.Logf("vless: packet guard stopped: %v", err)
 		}
-		close(g.done)
+		g.cancel()
 		g.original.Close()
 		g.engine.Close()
 		g.pump.Close()
@@ -109,7 +154,7 @@ func writePacket(file *os.File, p []byte) error {
 func (g *fdGuard) forward(file *os.File, p []byte, direction string) (bool, error) {
 	for attempt := 0; ; attempt++ {
 		select {
-		case <-g.done:
+		case <-g.Done():
 			return false, os.ErrClosed
 		default:
 		}
@@ -132,7 +177,7 @@ func (g *fdGuard) forward(file *os.File, p []byte, direction string) (bool, erro
 		}
 		timer := time.NewTimer(time.Millisecond << attempt)
 		select {
-		case <-g.done:
+		case <-g.Done():
 			timer.Stop()
 			return false, os.ErrClosed
 		case <-timer.C:
@@ -141,6 +186,11 @@ func (g *fdGuard) forward(file *os.File, p []byte, direction string) (bool, erro
 }
 func (g *fdGuard) fromHost() {
 	defer g.wg.Done()
+	select {
+	case <-g.ready:
+	case <-g.Done():
+		return
+	}
 	buffer := make([]byte, 65535+40+4)
 	for {
 		n, err := g.original.Read(buffer)
@@ -155,7 +205,8 @@ func (g *fdGuard) fromHost() {
 		g.lastHostRead.Store(time.Now().UnixMilli())
 		packet := buffer[:n]
 		var wrote bool
-		if packet[g.prefix]>>4 == 6 {
+		if packet[g.prefix]>>4 == 6 && !g.ipv6Allowed.Load() {
+			g.firstIPv6.Do(func() { close(g.ipv6Demand) })
 			g.ipv6Filtered.Add(1)
 			reply := rejectIPv6(packet[g.prefix:])
 			if reply == nil {
@@ -167,6 +218,7 @@ func (g *fdGuard) fromHost() {
 				g.hostWrite.Add(1)
 			}
 		} else {
+			g.countIPv4(packet[g.prefix:])
 			wrote, err = g.forward(g.pump, packet, "to_engine")
 			if wrote {
 				g.engineWrite.Add(1)
@@ -178,6 +230,33 @@ func (g *fdGuard) fromHost() {
 		}
 	}
 }
+
+// Count locally captured transport attempts and diagnose the proxy's own
+// peer being routed back into the tunnel. Retain no destination or payload.
+func (g *fdGuard) countIPv4(p []byte) {
+	if len(p) < 20 || p[0]>>4 != 4 || binary.BigEndian.Uint16(p[6:8])&0x1fff != 0 {
+		return
+	}
+	start := int(p[0]&15) * 4
+	if start < 20 || len(p) < start+4 {
+		return
+	}
+	switch p[9] {
+	case 6:
+		if len(p) >= start+20 && p[start+13]&0x12 == 2 {
+			g.tcpStarts.Add(1)
+		}
+	case 17:
+		g.udpPackets.Add(1)
+	default:
+		return
+	}
+	if g.peer.IsValid() && binary.BigEndian.Uint16(p[start+2:]) == g.peer.Port() &&
+		netip.AddrFrom4([4]byte(p[16:20])) == g.peer.Addr().Unmap() {
+		g.toPeer.Add(1)
+	}
+}
+
 func (g *fdGuard) fromEngine() {
 	defer g.wg.Done()
 	buffer := make([]byte, 65535+40+4)

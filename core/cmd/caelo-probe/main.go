@@ -17,6 +17,7 @@ import (
 	"github.com/TeamGDB/Caelo/core/internal/protocol"
 	_ "github.com/TeamGDB/Caelo/core/internal/protocol/all"
 	"github.com/TeamGDB/Caelo/core/internal/version"
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 )
 
 func main() {
@@ -25,7 +26,32 @@ func main() {
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait before giving up")
 	verbose := flag.Bool("v", false, "log device internals, including handshake progress")
 	check := flag.Bool("check", false, "read the configuration and describe it, without dialling")
+	trial := flag.String("trial", "", "direct trial with redacted output (config on stdin), or list to print profiles")
+	pair := flag.String("pair", "", "compare a trial to baseline on one local port: baseline-first or profile-first")
 	flag.Parse()
+
+	if *pair != "" && (*trial == "" || *trial == "list" || *trial == "baseline" ||
+		(*pair != "baseline-first" && *pair != "profile-first")) {
+		fmt.Fprintln(os.Stderr, "caelo-probe: use -pair baseline-first or profile-first with a trial profile")
+		os.Exit(2)
+	}
+	if *trial != "" {
+		if *configPath != "" || *check || *verbose || *timeout <= 0 {
+			fmt.Fprintln(os.Stderr, "caelo-probe: use -trial with optional -pair, -url and a positive -timeout")
+			os.Exit(2)
+		}
+		if *trial == "list" {
+			for _, name := range append([]string{"baseline", "app"}, zapret2.Names()...) {
+				fmt.Println(name)
+			}
+			return
+		}
+		if err := trialFrom(os.Stdin, os.Stdout, *trial, *target, *timeout, *pair); err != nil {
+			fmt.Fprintln(os.Stderr, "caelo-probe:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *configPath == "" {
 		fmt.Fprintln(os.Stderr, "caelo-probe: -config is required")

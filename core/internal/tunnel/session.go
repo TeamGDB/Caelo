@@ -92,7 +92,7 @@ func (s *Session) Connect(configText string) (*Info, error) {
 		return nil, fmt.Errorf("creating netstack device: %w", err)
 	}
 
-	dev := device.NewDevice(tun, conn.NewDefaultBind(), diag.DeviceLogger())
+	dev := device.NewDevice(tun, cfg.WrapBind(conn.NewDefaultBind()), diag.DeviceLogger())
 
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
 		dev.Close()

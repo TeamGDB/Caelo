@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'core/access_network.dart';
 import 'core/android_tunnel_client.dart';
 import 'core/account_data.dart';
 import 'core/app_link.dart';
@@ -20,6 +21,7 @@ import 'core/server_catalog.dart';
 import 'core/subscription_fetcher.dart';
 import 'core/subscription_store.dart';
 import 'core/tunnel.dart';
+import 'core/tunnel_health.dart';
 import 'core/tunnel_controller.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'theme/app_theme.dart';
@@ -110,6 +112,7 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
   late bool _accessGranted = widget.accessGranted;
   late final ServerSelectionController _servers = ServerSelectionController(
     widget.serverCatalog ?? SubscriptionServerCatalog(),
+    liveXHttp: Platform.isIOS && widget.tunnelClient == null,
   );
 
   // The only place a TunnelClient implementation is named. What it dials is
@@ -118,6 +121,12 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
   late final TunnelController _controller = TunnelController(
     widget.tunnelClient ?? _pickClient(),
     prepare: _servers.prepareConnection,
+    health: Platform.isIOS && widget.tunnelClient == null
+        ? TunnelHealth(
+            read: AppleTunnelClient.liveStatus,
+            checkProxy: AppleTunnelClient.checkProxy,
+          )
+        : null,
   );
 
   /// When subscriptions were last looked at. Coming back to the app is a good
@@ -163,22 +172,19 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
     // The system scheme can change while the app is open, and the palette is
     // resolved from it.
     WidgetsBinding.instance.addObserver(this);
+    NetworkMonitor.instance.addListener(_servers.networkChanged);
+    NetworkMonitor.instance.start();
     // The server in use was removed from the subscription: move the tunnel
     // somewhere that still exists rather than leave it on a peer about to
     // vanish (#111).
-    _servers.onActiveRemoved = (_) => unawaited(_controller.reconnect());
+    _servers.onActiveRemoved = (_) =>
+        unawaited(_controller.reconnect(reason: ReconnectReason.serverRemoved));
     // A clearly faster server turned up while connected automatically (#132).
-    _servers.onFasterAvailable = (_) => unawaited(_controller.reconnect());
-    // Somebody who keeps the app on screen should see servers come and go as
-    // well as somebody who reopens it (#111).
-    // While connected, look at the subscription every minute: spidernet cuts
-    // a removed server's peers at once, and the app should move off it within
-    // a minute rather than a quarter of an hour (#121). /state is a few
-    // hundred bytes; the document is fetched only when it changed.
-    // Every minute while the app is open, whatever the tunnel is doing (#124).
-    // /state is a few hundred bytes; the document is fetched only when it
-    // changed. spidernet cuts a removed server's peers at once (#121), and the
-    // list should not go on offering it for a quarter of an hour.
+    _servers.onFasterAvailable = (_) =>
+        unawaited(_controller.reconnect(reason: ReconnectReason.fasterServer));
+    // Check /state once a minute while the app is visible (#111, #124).
+    // A provider can revoke a removed node's keys immediately (#121).
+    // Fetch the full subscription only when its state has changed.
     _connectedCheck = Timer.periodic(const Duration(minutes: 1), (_) {
       final state = WidgetsBinding.instance.lifecycleState;
       if (!_accessGranted ||
@@ -458,6 +464,8 @@ class _CaeloAppState extends State<CaeloApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    NetworkMonitor.instance.removeListener(_servers.networkChanged);
+    NetworkMonitor.instance.stop();
     _periodicRefresh?.cancel();
     _connectedCheck?.cancel();
     unawaited(_links?.cancel());

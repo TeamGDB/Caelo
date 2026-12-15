@@ -494,6 +494,390 @@ abstract class AppLocalizations {
   /// **'Appearance'**
   String get appearance;
 
+  /// No description provided for @masking.
+  ///
+  /// In en, this message translates to:
+  /// **'Masking'**
+  String get masking;
+
+  /// No description provided for @maskGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get maskGroup;
+
+  /// No description provided for @maskEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get maskEnabled;
+
+  /// No description provided for @maskDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get maskDisabled;
+
+  /// No description provided for @maskServerProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Server profile'**
+  String get maskServerProfile;
+
+  /// No description provided for @maskSelectProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose manually'**
+  String get maskSelectProfile;
+
+  /// No description provided for @maskTestProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Test profile'**
+  String get maskTestProfile;
+
+  /// No description provided for @maskTestOnlyNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Only this profile will be tested. If it works, Caelo will remember it for this server.'**
+  String get maskTestOnlyNote;
+
+  /// No description provided for @maskTestOnlyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The profile failed the test. Saved settings are unchanged.'**
+  String get maskTestOnlyFailed;
+
+  /// No description provided for @maskRevert.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore saved profile'**
+  String get maskRevert;
+
+  /// No description provided for @maskNetworkChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The network changed. Run the test again.'**
+  String get maskNetworkChanged;
+
+  /// No description provided for @maskNetworkMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile data'**
+  String get maskNetworkMobile;
+
+  /// No description provided for @maskNetworkOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No network connection'**
+  String get maskNetworkOffline;
+
+  /// No description provided for @maskAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-select'**
+  String get maskAuto;
+
+  /// No description provided for @maskStability.
+  ///
+  /// In en, this message translates to:
+  /// **'Extended check'**
+  String get maskStability;
+
+  /// No description provided for @maskStabilityNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks 4 HTTPS replies 5 seconds apart. For VLESS, Caelo tests two simultaneous streams. For XHTTP, it reconnects to the server first.'**
+  String get maskStabilityNote;
+
+  /// No description provided for @maskStabilitySearch.
+  ///
+  /// In en, this message translates to:
+  /// **'If the connection drops, Caelo tries the next profile. The search may take a few minutes.'**
+  String get maskStabilitySearch;
+
+  /// No description provided for @maskStabilityProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} of {total} replies received'**
+  String maskStabilityProgress(int count, int total);
+
+  /// No description provided for @maskStable.
+  ///
+  /// In en, this message translates to:
+  /// **'Test requests · 4 of 4'**
+  String get maskStable;
+
+  /// No description provided for @maskAutoNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Caelo tries the last working profile first. You can choose a different profile and test it manually.'**
+  String get maskAutoNote;
+
+  /// No description provided for @maskPriority.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting profiles'**
+  String get maskPriority;
+
+  /// No description provided for @maskFind.
+  ///
+  /// In en, this message translates to:
+  /// **'Find a profile'**
+  String get maskFind;
+
+  /// No description provided for @maskFinding.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding a profile…'**
+  String get maskFinding;
+
+  /// No description provided for @maskSearching.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} of {total}'**
+  String maskSearching(int current, int total);
+
+  /// No description provided for @maskStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get maskStop;
+
+  /// No description provided for @maskStopping.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing this attempt…'**
+  String get maskStopping;
+
+  /// No description provided for @maskFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile saved for this server'**
+  String get maskFound;
+
+  /// No description provided for @maskNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No profile passed the test. Check the network and try again.'**
+  String get maskNotFound;
+
+  /// No description provided for @maskUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible profiles for this configuration.'**
+  String get maskUnsupported;
+
+  /// No description provided for @maskSearchNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Tests compatible profiles in order until an HTTPS request succeeds. This may take a few minutes.'**
+  String get maskSearchNote;
+
+  /// No description provided for @maskInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Current profile'**
+  String get maskInUse;
+
+  /// No description provided for @maskOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get maskOn;
+
+  /// No description provided for @maskOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get maskOff;
+
+  /// No description provided for @maskIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes how the direct connection to the VPN server starts. Selected profiles apply on the next connection.'**
+  String get maskIntro;
+
+  /// No description provided for @maskProfiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Profiles'**
+  String get maskProfiles;
+
+  /// No description provided for @maskNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No masking'**
+  String get maskNone;
+
+  /// No description provided for @maskSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile name or ID'**
+  String get maskSearch;
+
+  /// No description provided for @maskNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching profiles'**
+  String get maskNoMatches;
+
+  /// No description provided for @maskReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore default profiles'**
+  String get maskReset;
+
+  /// No description provided for @maskProbe.
+  ///
+  /// In en, this message translates to:
+  /// **'Server test'**
+  String get maskProbe;
+
+  /// No description provided for @maskProbeNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The test sends an HTTPS request through the selected node. System routes stay unchanged.'**
+  String get maskProbeNote;
+
+  /// No description provided for @maskTest.
+  ///
+  /// In en, this message translates to:
+  /// **'Test connection'**
+  String get maskTest;
+
+  /// No description provided for @maskTesting.
+  ///
+  /// In en, this message translates to:
+  /// **'Testing connection…'**
+  String get maskTesting;
+
+  /// No description provided for @maskOK.
+  ///
+  /// In en, this message translates to:
+  /// **'Test request succeeded'**
+  String get maskOK;
+
+  /// No description provided for @maskFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The server did not respond or the profile is incompatible. Try a different profile.'**
+  String get maskFailed;
+
+  /// No description provided for @maskConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect the VPN to run a test. Settings will apply to the next connection.'**
+  String get maskConnected;
+
+  /// No description provided for @maskUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this server'**
+  String get maskUse;
+
+  /// No description provided for @maskSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save your selection.'**
+  String get maskSaveError;
+
+  /// No description provided for @maskLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load profiles.'**
+  String get maskLoadError;
+
+  /// No description provided for @maskTestNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Test server'**
+  String get maskTestNode;
+
+  /// No description provided for @maskUdpTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'UDP · AWG and HTTP/3'**
+  String get maskUdpTitle;
+
+  /// No description provided for @maskUdpNote.
+  ///
+  /// In en, this message translates to:
+  /// **'AmneziaWG reapplies the profile on rekey. VLESS over HTTP/3 supports compatible startup profiles.'**
+  String get maskUdpNote;
+
+  /// No description provided for @maskTcpNote.
+  ///
+  /// In en, this message translates to:
+  /// **'For VLESS over TCP. TLS record profiles require TLS. For HTTP/3 select UDP.'**
+  String get maskTcpNote;
+
+  /// No description provided for @maskOnResume.
+  ///
+  /// In en, this message translates to:
+  /// **'After {seconds} s idle'**
+  String maskOnResume(int seconds);
+
+  /// No description provided for @maskInterval.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {seconds} s during traffic'**
+  String maskInterval(int seconds);
+
+  /// No description provided for @maskWrites.
+  ///
+  /// In en, this message translates to:
+  /// **'TCP writes — {count}'**
+  String maskWrites(int count);
+
+  /// No description provided for @maskPadding.
+  ///
+  /// In en, this message translates to:
+  /// **'Padding 1–{size} B'**
+  String maskPadding(int size);
+
+  /// No description provided for @maskBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Before handshake'**
+  String get maskBefore;
+
+  /// No description provided for @maskAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'After handshake'**
+  String get maskAfter;
+
+  /// No description provided for @maskByte.
+  ///
+  /// In en, this message translates to:
+  /// **'B'**
+  String get maskByte;
+
+  /// No description provided for @maskMs.
+  ///
+  /// In en, this message translates to:
+  /// **'ms'**
+  String get maskMs;
+
+  /// No description provided for @maskFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a profile again'**
+  String get maskFallback;
+
+  /// No description provided for @maskCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Server selected. Start the VPN from the home screen.'**
+  String get maskCurrent;
+
+  /// No description provided for @maskDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get maskDefault;
+
   /// Settings section for troubleshooting.
   ///
   /// In en, this message translates to:
@@ -515,8 +899,116 @@ abstract class AppLocalizations {
   /// Explains what recording does and what it keeps.
   ///
   /// In en, this message translates to:
-  /// **'Off by default. While on, connection events are kept on this device so a problem can be reported. Keys are never recorded; server addresses are.'**
+  /// **'Off by default. Logs stay on this device. Exports contain server names, profiles, network type and traffic counters. Keys, addresses and links are hidden.'**
   String get diagnosticLogNote;
+
+  /// No description provided for @trafficChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get trafficChecking;
+
+  /// No description provided for @vpnActive.
+  ///
+  /// In en, this message translates to:
+  /// **'VPN active'**
+  String get vpnActive;
+
+  /// No description provided for @trafficVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Internet access through the VPN verified'**
+  String get trafficVerified;
+
+  /// No description provided for @trafficNoReply.
+  ///
+  /// In en, this message translates to:
+  /// **'VPN is active, but the test sites did not respond.'**
+  String get trafficNoReply;
+
+  /// No description provided for @trafficNotVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'VPN is active. Traffic through the tunnel has not been confirmed.'**
+  String get trafficNotVerified;
+
+  /// No description provided for @trafficDnsIssue.
+  ///
+  /// In en, this message translates to:
+  /// **'The IP address responded, but DNS could not resolve the host name.'**
+  String get trafficDnsIssue;
+
+  /// No description provided for @trafficPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Only some routes use the VPN. Internet check skipped.'**
+  String get trafficPartial;
+
+  /// No description provided for @trafficTest.
+  ///
+  /// In en, this message translates to:
+  /// **'Check internet'**
+  String get trafficTest;
+
+  /// No description provided for @trafficLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Last check'**
+  String get trafficLast;
+
+  /// No description provided for @trafficDeviceFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Xray received a reply. Requests through the phone’s VPN failed.'**
+  String get trafficDeviceFailed;
+
+  /// No description provided for @trafficBothFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Both the device and Xray checks failed. The VPN exit is unconfirmed.'**
+  String get trafficBothFailed;
+
+  /// No description provided for @trafficEngineStalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Packets reached Xray. Its outbound byte counter did not increase.'**
+  String get trafficEngineStalled;
+
+  /// No description provided for @trafficOutboundOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN sent data but received nothing during the check.'**
+  String get trafficOutboundOnly;
+
+  /// No description provided for @trafficNoPackets.
+  ///
+  /// In en, this message translates to:
+  /// **'The checks failed and the VPN sent no additional bytes.'**
+  String get trafficNoPackets;
+
+  /// No description provided for @trafficOnlyIP.
+  ///
+  /// In en, this message translates to:
+  /// **'The primary check failed. The backup address responded.'**
+  String get trafficOnlyIP;
+
+  /// No description provided for @trafficHttpsFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'The tunnel exchanged data, but both HTTPS checks failed.'**
+  String get trafficHttpsFailure;
+
+  /// No description provided for @logShareError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not export the log. Try copying it instead.'**
+  String get logShareError;
+
+  /// No description provided for @logIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'App, core and tunnel events. Times are in UTC.'**
+  String get logIntro;
 
   /// Opens the log screen.
   ///
@@ -691,6 +1183,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This server is not answering. Pick another one or choose Automatic.'**
   String get chosenServerUnreachable;
+
+  /// No description provided for @startupUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN could not verify traffic through this server during startup. Try another profile or server.'**
+  String get startupUnconfirmed;
 
   /// No description provided for @forgetAccountTitle.
   ///

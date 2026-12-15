@@ -9,6 +9,8 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 )
 
 // Config is an AmneziaWG tunnel as described by a `.conf` file.
@@ -18,10 +20,14 @@ import (
 // `I1` packet chains itself, and re-deriving that grammar here would only
 // create a second implementation to disagree with.
 type Config struct {
-	PrivateKey string
-	Addresses  []netip.Addr
-	MTU        int
-	DNS        []netip.Addr
+	// Local metadata, never read from a provider's endpoint or sent via UAPI.
+	MaskProfile string
+	startup     *zapret2.Datagram
+	initiation  *initiationMatcher
+	PrivateKey  string
+	Addresses   []netip.Addr
+	MTU         int
+	DNS         []netip.Addr
 
 	Obfuscation map[string]string
 
@@ -275,6 +281,11 @@ func (c *Config) IPC() string {
 		}
 	}
 
+	// Let AWG pad before authentication and encryption. Extending a sealed
+	// transport datagram in the socket adapter would invalidate it.
+	if c.startup != nil && c.startup.PaddingMax > 0 {
+		fmt.Fprintf(&b, "content_padding_addition=1-%d\n", c.startup.PaddingMax)
+	}
 	fmt.Fprintf(&b, "public_key=%s\n", c.Peer.PublicKey)
 	if c.Peer.PresharedKey != "" {
 		fmt.Fprintf(&b, "preshared_key=%s\n", c.Peer.PresharedKey)

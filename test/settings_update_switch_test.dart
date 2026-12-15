@@ -57,7 +57,7 @@ void main() {
 
   test('a server saved under the old behaviour goes back to automatic once '
       '(#109)', () async {
-    await SettingsStore.setSelectedServerId('node:sub:mett');
+    await SettingsStore.setSelectedServerId('node:sub:example-node');
     await SettingsStore.migrateSelection();
     expect(await SettingsStore.selectedServerId(), isEmpty);
 

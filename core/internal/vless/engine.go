@@ -44,7 +44,9 @@ import (
 type instance struct {
 	xray *core.Instance
 
-	downlink stats.Counter
+	uplink, downlink       stats.Counter
+	inboundUp, inboundDown stats.Counter
+	peer                   *peerCounters
 
 	// alive is when bytes last came back from the server, as Unix
 	// nanoseconds. Zero until they have.
@@ -68,8 +70,17 @@ func start(link *Link, opts options) (*instance, error) {
 		return nil, fmt.Errorf("Xray refused the configuration: %w", scrub(err, link))
 	}
 
+	var observer *peerCounters
+	if opts.tun != nil && diag.Verbose() && !(link.Transport == TransportXHTTP && link.Security == SecurityTLS && len(link.ALPN) == 1 && link.ALPN[0] == "h3") {
+		observer = newPeerCounters()
+	}
+	if err := configureSocket(config, link, observer); err != nil {
+		observer.release()
+		return nil, fmt.Errorf("installing socket profile: %w", err)
+	}
 	xray, err := core.New(config)
 	if err != nil {
+		observer.release()
 		return nil, fmt.Errorf("Xray could not be set up: %w", scrub(err, link))
 	}
 	// After New, which is where Xray's log app installs its own handler, and
@@ -77,12 +88,18 @@ func start(link *Link, opts options) (*instance, error) {
 	installLogHandler()
 	if err := xray.Start(); err != nil {
 		xray.Close()
+		observer.release()
 		return nil, fmt.Errorf("Xray could not start: %w", scrub(err, link))
 	}
 
-	in := &instance{xray: xray, stop: make(chan struct{})}
+	in := &instance{xray: xray, stop: make(chan struct{}), peer: observer}
 	if manager, ok := xray.GetFeature(stats.ManagerType()).(stats.Manager); ok {
+		in.uplink = manager.GetCounter("outbound>>>" + outboundTag + ">>>traffic>>>uplink")
 		in.downlink = manager.GetCounter("outbound>>>" + outboundTag + ">>>traffic>>>downlink")
+		if opts.tun != nil {
+			in.inboundUp = manager.GetCounter("inbound>>>" + tunTag + ">>>traffic>>>uplink")
+			in.inboundDown = manager.GetCounter("inbound>>>" + tunTag + ">>>traffic>>>downlink")
+		}
 	}
 	go in.watch()
 	return in, nil
@@ -174,6 +191,7 @@ func (in *instance) Close() {
 	in.stopOnce.Do(func() {
 		close(in.stop)
 		in.xray.Close()
+		in.peer.release()
 	})
 }
 
@@ -196,6 +214,7 @@ func (in *instance) prove(ctx context.Context) error {
 	}
 	err := in.fetchCheck(ctx)
 	if err != nil && in.downlink != nil && in.downlink.Value() > before {
+		diag.Verbosef("event=proxy_proof source=downlink https=unconfirmed")
 		in.alive.Store(time.Now().UnixNano())
 		return nil
 	}
@@ -218,8 +237,12 @@ func (in *instance) fetchCheck(ctx context.Context) error {
 	if err != nil {
 		return errors.New("the server did not carry a request")
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	n, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 	response.Body.Close()
+	diag.Verbosef("event=proxy_proof source=internal http=%d complete=%t", response.StatusCode, readErr == nil && n > 0)
+	if response.StatusCode < 200 || response.StatusCode >= 300 || readErr != nil || n == 0 {
+		return errors.New("invalid proxy check response")
+	}
 	in.alive.Store(time.Now().UnixNano())
 	return nil
 }
@@ -258,6 +281,18 @@ func scrub(err error, link *Link) error {
 
 func (in *instance) Diagnostics() protocol.TunnelDiagnostics {
 	counters := map[string]uint64{"last_reply_unix_ms": uint64(in.alive.Load() / int64(time.Millisecond)), "last_probe_unix_ms": uint64(in.proved.Load() / int64(time.Millisecond))}
+	if in.peer != nil {
+		in.peer.snapshot(counters)
+	}
+	if in.inboundUp != nil {
+		counters["tun_uplink_bytes"] = uint64(in.inboundUp.Value())
+	}
+	if in.inboundDown != nil {
+		counters["tun_downlink_bytes"] = uint64(in.inboundDown.Value())
+	}
+	if in.uplink != nil {
+		counters["outbound_uplink_bytes"] = uint64(in.uplink.Value())
+	}
 	if in.downlink != nil {
 		counters["outbound_downlink_bytes"] = uint64(in.downlink.Value())
 	}

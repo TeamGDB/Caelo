@@ -3,6 +3,60 @@ import XCTest
 @testable import CaeloAppleDiagnostics
 
 final class DiagnosticsTests: XCTestCase {
+    func testTransportWindowsSeparateSocketEventsFromStallsAndSessionChanges() {
+        var monitor = TransportWindows()
+        func sample(_ time: Double, _ tx: Int, _ rx: Int, sockets: Int = 1, session: Int = 1) -> String? {
+            let counters: [String: Any] = [
+                "tun_uplink_bytes": tx, "tun_downlink_bytes": rx,
+                "peer_tcp_attempts": sockets, "peer_closed": sockets - 1,
+                "peer_eof": sockets - 1, "peer_tx_bytes": tx * 2,
+                "peer_rx_bytes": rx * 2, "server_name": "secret.invalid"
+            ]
+            return monitor.observe(["protocol": "VLESS", "since_unix": session, "diagnostics": ["counters": counters]], at: time)
+        }
+        XCTAssertNil(sample(0, 100, 100))
+        XCTAssertNil(sample(2, 100, 100))
+        XCTAssertNil(sample(4, 110, 100))
+        let gap = sample(6, 125, 100)
+        XCTAssertTrue(gap?.contains("signal=tx_without_rx") == true)
+        XCTAssertTrue(gap?.contains("peer_tx=30 peer_rx=0") == true)
+        XCTAssertNil(sample(8, 130, 100))
+        XCTAssertTrue(sample(10, 140, 180)?.contains("signal=rx_returned") == true)
+        let socket = sample(12, 150, 200, sockets: 2)
+        XCTAssertTrue(socket?.contains("signal=socket dial=1 failed=0 closed=1 eof=1") == true)
+        XCTAssertFalse(socket?.contains("secret") == true)
+        XCTAssertNil(sample(14, 1, 0, session: 2))
+        XCTAssertNil(sample(16, 2, 0, session: 2))
+        XCTAssertNil(sample(30, 50, 0, session: 2))
+        XCTAssertNil(sample(32, 60, 0, session: 2))
+    }
+
+    func testStartupFailureOnlyAppliesToOneExactAttempt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let marker = StartupFailure(url: directory.appendingPathComponent("start.failed"))
+        let current = UUID()
+        XCTAssertFalse(marker.take(current))
+        marker.record(current)
+        XCTAssertFalse(marker.take(UUID()))
+        XCTAssertTrue(marker.take(current))
+        XCTAssertFalse(marker.take(current))
+    }
+
+    func testAddressRedactionPreservesTimestampAndTransportCounters() {
+        let line = "2026-12-15T12:15:05.001Z  name.example.test:443 192.0.2.45:8443 [2001:db8::4]:443 https://example.invalid/path?secret=hidden"
+        let redacted = TunnelReport.redact(line)
+        XCTAssertTrue(redacted.hasPrefix("2026-12-15T12:15:05.001Z"))
+        for value in ["example", "192.0.", "2001:", "hidden"] {
+            XCTAssertFalse(redacted.contains(value))
+        }
+        let value = TunnelReport.summary(["up": true, "mask_profile": "tcp-split", "full_ipv4": true,
+            "diagnostics": ["counters": ["tx_bytes": 17, "rx_bytes": 4,
+            "outbound_uplink_bytes": 222, "outbound_downlink_bytes": 555]]])
+        for field in ["mask_profile", "tcp-split", "tx_bytes", "rx_bytes", "outbound_uplink_bytes", "outbound_downlink_bytes"] {
+            XCTAssertTrue(value.contains(field))
+        }
+    }
     func testLiveExportKeepsTheFailureWithoutStopping() throws {
         let line = "12:00:01.123  vless: packet guard stopped: descriptor closed"
         let saved = ["12:00:00.000  tunnel up", TunnelReport.coreLine(line)]

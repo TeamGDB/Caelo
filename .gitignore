@@ -49,6 +49,8 @@ core/vendor/
 
 # Signing and secrets — never commit these
 *.p12
+*.p8
+*.pfx
 *.mobileprovision
 *.provisionprofile
 .env
@@ -57,10 +59,25 @@ core/vendor/
 # Tunnel configs and keys. Real ones carry live credentials; keep test configs
 # outside the working tree entirely (~/.caelo-dev/) rather than relying on this.
 *.conf
+*.ovpn
+*.mobileconfig
 *.key
 *.pem
 secrets/
 local/
+
+# Local client data, log exports and network captures
+subscriptions.json
+configs.json
+device.json
+mask-picks.json
+caelo-log.txt
+diagnostic.log
+tunnel.log
+*.logarchive/
+*.pcap
+*.pcapng
+*.har
 
 # Built by hand while testing the example server.
 examples/subscription-server/subscription-server

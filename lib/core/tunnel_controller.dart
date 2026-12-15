@@ -3,7 +3,20 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'config_store.dart';
+import 'diagnostics.dart';
 import 'tunnel.dart';
+import 'tunnel_health.dart';
+
+enum ReconnectReason { serverRemoved, fasterServer, requested }
+
+/// A pinned server may try its first profile directly in the system VPN.
+/// Keep its remaining candidates local to this one press.
+typedef LiveProfileTrial = ({
+  String config,
+  bool extended,
+  Future<void> Function() remember,
+  Future<PreparedConnection> Function() remaining,
+});
 
 /// What deciding where to connect came to.
 @immutable
@@ -16,22 +29,26 @@ class PreparedConnection {
     String this.id, {
     this.retryable = false,
     this.latencyMs,
+    this.live,
   }) : failure = null;
 
   const PreparedConnection.failed(TunnelFailure this.failure)
-    : id = null,
+    : live = null,
+      id = null,
       retryable = false,
       latencyMs = null;
 
   /// The attempt was abandoned before anything was chosen, and there is
   /// nothing to say about it.
   const PreparedConnection.cancelled()
-    : id = null,
+    : live = null,
+      id = null,
       failure = null,
       retryable = false,
       latencyMs = null;
 
   final String? id;
+  final LiveProfileTrial? live;
   final bool retryable;
   final TunnelFailure? failure;
 
@@ -62,6 +79,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     Future<bool> Function()? isConfigured,
     PrepareConnection? prepare,
     this.maxAttempts = 3,
+    this.health,
     this.livePingInterval = const Duration(seconds: 2),
   }) : _client = client,
        _isConfigured = isConfigured ?? _configurationExists,
@@ -102,6 +120,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
 
   void _syncLivePing() {
     final wanted = value.phase == TunnelPhase.connected && _foreground;
+    health?.watch(wanted);
     if (!wanted) {
       _livePingTimer?.cancel();
       _livePingTimer = null;
@@ -144,6 +163,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
 
   /// How many candidates one press of the button may go through.
   final int maxAttempts;
+  final TunnelHealth? health;
 
   late final StreamSubscription<TunnelStatus> _subscription;
 
@@ -166,6 +186,11 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
   String? _connectedId;
 
   void _onClientStatus(TunnelStatus status) {
+    Diagnostics.event('client_state', {
+      'phase': status.phase.name,
+      'protocol': status.protocol?.name,
+      'failure': status.failure?.name,
+    });
     // The server stopped answering under a live tunnel (#118). Move to
     // another rather than leave the person on a dead connection, and skip
     // the one that just died.
@@ -173,6 +198,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
         !_choosing &&
         _prepare != null) {
       final lost = _connectedId;
+      Diagnostics.event('reconnect_request', {'reason': 'connectionLost'});
       unawaited(_connect(skip: {?lost}));
       return;
     }
@@ -245,6 +271,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
   }
 
   Future<void> _connect({Set<String> skip = const {}}) async {
+    Diagnostics.beginConnection(recovery: skip.isNotEmpty);
     final prepare = _prepare;
     if (prepare == null) return _client.connect();
 
@@ -255,25 +282,37 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     _preparedLatencyMs = null;
     value = const TunnelStatus(phase: TunnelPhase.connecting);
     final tried = <String>{...skip};
+    Future<PreparedConnection> Function()? remaining;
 
     try {
       for (var round = 0; round < maxAttempts; round++) {
         final PreparedConnection prepared;
         try {
-          prepared = await prepare(tried, cancelled);
-        } on Object {
+          prepared = await (remaining?.call() ?? prepare(tried, cancelled));
+          remaining = null;
+        } on Object catch (error) {
           if (cancelled()) return;
+          Diagnostics.event('selection_failed', {
+            'reason': Diagnostics.reason(error),
+            'round': round + 1,
+          });
           value = const TunnelStatus(phase: TunnelPhase.failed);
           return;
         }
         if (cancelled()) return;
 
         if (prepared.failure case final failure?) {
+          Diagnostics.event('selection_failed', {
+            'reason': failure.name,
+            'round': round + 1,
+          });
           // Nothing was chosen this round. If an earlier candidate came up
           // and failed, that is the more truthful thing to report.
           value = TunnelStatus(
             phase: TunnelPhase.failed,
-            failure: tried.length <= skip.length ? failure : null,
+            failure: tried.length <= skip.length
+                ? failure
+                : _client.current.failure,
           );
           return;
         }
@@ -285,9 +324,34 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
 
         tried.add(id);
         _connectedId = id;
+        Diagnostics.event('server_selected', {
+          'round': round + 1,
+          'automatic': prepared.retryable,
+          'rtt_ms': prepared.latencyMs,
+        });
         _preparedLatencyMs = prepared.latencyMs;
         _choosing = false;
-        await _client.connect();
+        final live = prepared.live;
+        if (live != null && _client is LiveProfileClient) {
+          await (_client as LiveProfileClient).connectProfile(
+            live.config,
+            extended: live.extended,
+          );
+          if (cancelled()) return;
+          if (_client.current.phase == TunnelPhase.connected) {
+            try {
+              await live.remember();
+            } on Object {
+              Diagnostics.event('profile_save_failed');
+            }
+            if (cancelled()) return;
+          } else if (_client.current.failure ==
+              TunnelFailure.startupUnconfirmed) {
+            remaining = live.remaining;
+          }
+        } else {
+          await _client.connect();
+        }
         if (cancelled()) return;
 
         final outcome = _client.current.phase;
@@ -297,7 +361,8 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
           _onClientStatus(_client.current);
           return;
         }
-        if (!prepared.retryable || round == maxAttempts - 1) {
+        if ((!prepared.retryable && remaining == null) ||
+            round == maxAttempts - 1) {
           value = _client.current;
           return;
         }
@@ -324,8 +389,11 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
   /// the server it was using went away (#111). Does nothing unless connected:
   /// an attempt in flight will choose from the current list anyway, and a
   /// tunnel that is down was not asked to come up.
-  Future<void> reconnect() async {
+  Future<void> reconnect({
+    ReconnectReason reason = ReconnectReason.requested,
+  }) async {
     if (value.phase != TunnelPhase.connected) return;
+    Diagnostics.event('reconnect_request', {'reason': reason.name});
     await _client.disconnect();
     await _connect();
   }
@@ -336,6 +404,7 @@ class TunnelController extends ValueNotifier<TunnelStatus> {
     _livePingTimer?.cancel();
     _livePingTimer = null;
     removeListener(_syncLivePing);
+    health?.dispose();
     livePingMs.dispose();
     unawaited(_subscription.cancel());
     unawaited(_client.dispose());

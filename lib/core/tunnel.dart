@@ -48,6 +48,9 @@ enum TunnelFailure {
   /// because the remedy is different: pick another, or go back to automatic.
   chosenServerUnreachable,
 
+  /// A test succeeded, but the system tunnel's own startup proof failed.
+  startupUnconfirmed,
+
   /// Nothing answered, and the subscription's server, asked again, said the
   /// link is no longer a subscription. A new invitation is the remedy, not the
   /// network (#106).
@@ -166,6 +169,11 @@ int? liveLatencyIn(Object? status) {
   if (latency is! num || !latency.isFinite) return null;
   final ms = latency.round();
   return ms > 0 ? ms : null;
+}
+
+/// A client that can verify a profile using the actual system tunnel.
+abstract interface class LiveProfileClient {
+  Future<void> connectProfile(String config, {required bool extended});
 }
 
 abstract interface class TunnelClient {

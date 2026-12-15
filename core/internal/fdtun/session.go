@@ -17,6 +17,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,7 @@ import (
 
 	"github.com/TeamGDB/Caelo/core/internal/awg"
 	"github.com/TeamGDB/Caelo/core/internal/diag"
+	"github.com/TeamGDB/Caelo/core/internal/probe"
 	"github.com/TeamGDB/Caelo/core/internal/protocol"
 	_ "github.com/TeamGDB/Caelo/core/internal/protocol/all"
 	"github.com/TeamGDB/Caelo/core/internal/rtt"
@@ -36,6 +39,8 @@ import (
 type Status struct {
 	Diagnostics *protocol.TunnelDiagnostics `json:"diagnostics,omitempty"`
 	Variant     string                      `json:"variant,omitempty"`
+	MaskProfile string                      `json:"mask_profile,omitempty"`
+	FullIPv4    bool                        `json:"full_ipv4"`
 	Up          bool                        `json:"up"`
 	Endpoint    string                      `json:"endpoint,omitempty"`
 	Protocol    string                      `json:"protocol,omitempty"`
@@ -117,7 +122,8 @@ func (s *Session) Start(fd int, configText string) (*Status, error) {
 
 	bind := conn.NewDefaultBind()
 	meter := rtt.New()
-	dev := device.NewDevice(rtt.Wrap(tunDevice, meter), bind, diag.DeviceLogger())
+	// Keep the underlying bind in s.bind for Android socket protection.
+	dev := device.NewDevice(rtt.Wrap(tunDevice, meter), cfg.WrapBind(bind), diag.DeviceLogger())
 
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
 		dev.Close()
@@ -143,11 +149,13 @@ func (s *Session) Start(fd int, configText string) (*Status, error) {
 	s.bind = bind
 	s.meter = meter
 	s.status = Status{
-		Up:         true,
-		Endpoint:   cfg.Peer.Endpoint,
-		Protocol:   protocol,
-		Obfuscated: len(cfg.Obfuscation) > 0,
-		SinceUnix:  time.Now().Unix(),
+		Up:          true,
+		MaskProfile: cfg.MaskProfile,
+		FullIPv4:    slices.Contains(cfg.Peer.AllowedIPs, "0.0.0.0/0"),
+		Endpoint:    cfg.Peer.Endpoint,
+		Protocol:    protocol,
+		Obfuscated:  len(cfg.Obfuscation) > 0,
+		SinceUnix:   time.Now().Unix(),
 	}
 
 	status := s.status
@@ -163,11 +171,13 @@ func (s *Session) startRegistered(fd int, node protocol.Config) (*Status, error)
 	}
 	s.tunnel = tunnel
 	s.status = Status{
-		Up:        true,
-		Endpoint:  description.Endpoint,
-		Protocol:  description.Label,
-		Variant:   description.Variant,
-		SinceUnix: time.Now().Unix(),
+		Up:          true,
+		MaskProfile: description.MaskProfile,
+		FullIPv4:    slices.Contains(description.AllowedIPs, "0.0.0.0/0"),
+		Endpoint:    description.Endpoint,
+		Protocol:    description.Label,
+		Variant:     description.Variant,
+		SinceUnix:   time.Now().Unix(),
 	}
 	status := s.status
 	return &status, nil
@@ -211,6 +221,13 @@ func (s *Session) WaitForHandshake(timeout time.Duration) bool {
 		return tunnel.WaitAlive(timeout)
 	}
 	return handshake.Wait(s.uapi, timeout)
+}
+
+func (s *Session) WaitForStableProxy(timeout time.Duration) bool {
+	s.mu.Lock()
+	tunnel, ok := s.tunnel.(protocol.VerifiableTunnel)
+	s.mu.Unlock()
+	return ok && tunnel.VerifyStartup(timeout, probe.VerifyLive)
 }
 
 // uapi reads the device's state, or fails when nothing is up.
@@ -295,10 +312,30 @@ func (s *Session) Status() Status {
 	if status.Up {
 		status.LatencyMs = meter.Milliseconds()
 		if uapi, err := s.uapi(); err == nil {
-			if at := handshake.Parse(uapi); !at.IsZero() {
-				status.HandshakeUnix = at.Unix()
-			}
+			status = withDeviceCounters(status, uapi)
 		}
+	}
+	return status
+}
+
+// UAPI also contains keys and addresses. Only these two numeric fields and
+// the handshake clock can cross the diagnostic boundary.
+func withDeviceCounters(status Status, uapi string) Status {
+	if at := handshake.Parse(uapi); !at.IsZero() {
+		status.HandshakeUnix = at.Unix()
+	}
+	counters := make(map[string]uint64, 2)
+	for line := range strings.SplitSeq(uapi, "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || (key != "rx_bytes" && key != "tx_bytes") {
+			continue
+		}
+		if n, err := strconv.ParseUint(value, 10, 64); err == nil {
+			counters[key] = n
+		}
+	}
+	if len(counters) > 0 {
+		status.Diagnostics = &protocol.TunnelDiagnostics{Counters: counters}
 	}
 	return status
 }
@@ -309,8 +346,33 @@ func (s *Session) Diagnostics() Status {
 	s.mu.Lock()
 	status, tunnel := s.status, s.tunnel
 	s.mu.Unlock()
+	if tunnel == nil && status.Up {
+		if data, err := s.uapi(); err == nil {
+			return withDeviceCounters(status, data)
+		}
+	}
 	return localDiagnostics(status, tunnel)
 }
+
+// CheckProxyPath never starts another tunnel or dials directly. The
+// instance can stop while this runs, so discard an obsolete result.
+func (s *Session) CheckProxyPath(ctx context.Context) protocol.PathCheck {
+	s.mu.Lock()
+	tunnel := s.tunnel
+	s.mu.Unlock()
+	checker, ok := tunnel.(protocol.PathChecker)
+	if !ok {
+		return protocol.PathCheck{Stage: "proxy", Result: "unavailable"}
+	}
+	result := checker.CheckProxyPath(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tunnel != tunnel {
+		return protocol.PathCheck{Stage: "proxy", Result: "cancelled"}
+	}
+	return result
+}
+
 func localDiagnostics(status Status, tunnel protocol.Tunnel) Status {
 	if inspected, ok := tunnel.(protocol.DiagnosticTunnel); ok {
 		snapshot := inspected.Diagnostics()

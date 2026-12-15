@@ -16,6 +16,27 @@ Consumed as published. Nothing below is copied into this tree.
 | [gVisor](https://github.com/google/gvisor) | Apache-2.0 | via `amneziawg-go` and Xray-core | Userspace network stack. |
 | [wireguard-windows](https://git.zx2c4.com/wireguard-windows/) | MIT | v1.0.1 | Only `tunnel/winipcfg`: addresses, routes, MTU and DNS on a Windows adapter through the IP Helper API. Used so that none of that is done by parsing the output of `netsh`, which prints in the machine's own language. |
 | [go-winio](https://github.com/Microsoft/go-winio) | MIT | v0.6.2 | Named pipes on Windows, with a security descriptor. The pipe is what decides who may drive the tunnel there. |
+| [GopherLua](https://github.com/yuin/gopher-lua) | MIT | v1.1.2 | Embedded Lua interpreter for shared datagram and stream profiles. |
+
+## zapret2
+
+The [Lua functions and samples](internal/zapret2/zapret2/) include material from
+[bol-van/zapret2 v1.0.9](https://github.com/bol-van/zapret2/tree/7ed891086e276c9b749825d4d4b4d4e23180a593),
+commit `7ed891086e276c9b749825d4d4b4d4e23180a593`,
+© 2016–2026 bol-van, [MIT](internal/zapret2/zapret2/LICENSE.txt).
+
+- `fake.lua` and `udp.lua` contain the `fake`, `drop`, `send`,
+  `send_timer_delayed`, `pktmod`, `udplen` and `dht_dn` functions from
+  `lua/zapret-antidpi.lua` and selected helpers from `lua/zapret-lib.lua`.
+  Caelo supplies the entry points and socket adapters in `host.lua`.
+  The application and diagnostic command share a [profile catalogue](internal/zapret2/profiles.json).
+- `stream.lua` contains `multisplit` and `tcpseg` from `lua/zapret-antidpi.lua`
+  and helpers from `lua/zapret-lib.lua`. Caelo supplies validated byte ranges
+  and a length model to the bundled routines. Xray-core supplies native
+  fragment and TLS record support for the other stream profiles.
+- `dtls_clienthello_w3_org.bin`, `quic2_example_com.bin`, `dht_find_node.bin`
+  and `ntp4.bin` are unmodified copies from `files/fake/`. The core
+  randomises fields in copies of the DTLS and NTP samples in memory.
 
 ## Wintun
 
@@ -44,6 +65,5 @@ None, by design.
 
 ## Copied material
 
-None. Anything copied file-by-file gets a row here with the source path, the upstream
-commit, and the licence it arrived under — with its copyright header preserved and an
-`SPDX-License-Identifier` added.
+See [zapret2](#zapret2) for the source paths, revision and licence of the
+bundled Lua functions and sample data.

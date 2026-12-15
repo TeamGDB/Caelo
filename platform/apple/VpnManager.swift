@@ -35,6 +35,7 @@ final class VpnManager {
 
     private let channel: FlutterMethodChannel
     private var manager: NETunnelProviderManager?
+    private var pendingStart: UUID?
 
     #if os(macOS)
     private let installer = SystemExtensionInstaller()
@@ -67,7 +68,8 @@ final class VpnManager {
             result(true)
 
         case "connect":
-            guard let config = call.arguments as? String else {
+            let request = call.arguments as? [String: Any]
+            guard let config = call.arguments as? String ?? request?["config"] as? String else {
                 result(FlutterError(code: "connect", message: "no configuration", details: nil))
                 return
             }
@@ -87,10 +89,11 @@ final class VpnManager {
                 self.connect(config, result)
             }
             #else
-            connect(config, result)
+            connect(config, result, extended: request?["extended"] as? Bool == true)
             #endif
 
         case "disconnect":
+            pendingStart = nil
             load { manager in
                 manager?.connection.stopVPNTunnel()
                 result(nil)
@@ -112,6 +115,17 @@ final class VpnManager {
         case "tunnelStatus":
             ask("status", result)
 
+        case "checkProxy":
+            guard TunnelLog.recording else { result(nil); return }
+            ask("checkProxy", result)
+
+        case "setDiagnostics":
+            let enabled = call.arguments as? Bool == true
+            TunnelLog.recording = enabled
+            if !enabled { TunnelLog.clear() }
+            result(nil)
+            ask(enabled ? "logOn" : "logOff") { _ in }
+
         // Live core history while connected, persisted history after a crash/stop.
         case "log":
             ask("diagnostics") { live in
@@ -127,7 +141,7 @@ final class VpnManager {
         }
     }
 
-    private func connect(_ config: String, _ result: @escaping FlutterResult) {
+    private func connect(_ config: String, _ result: @escaping FlutterResult, extended: Bool = false) {
         load { [weak self] existing in
             guard let self else { return }
 
@@ -162,7 +176,15 @@ final class VpnManager {
                         return
                     }
                     do {
-                        try manager.connection.startVPNTunnel()
+                        let id = UUID()
+                        guard let session = manager.connection as? NETunnelProviderSession else {
+                            throw NEVPNError(.configurationInvalid)
+                        }
+                        try session.startTunnel(options: [
+                            "caeloStart": id.uuidString as NSString,
+                            "caeloExtended": NSNumber(value: extended)
+                        ])
+                        self.pendingStart = id
                         self.manager = manager
                         result(nil)
                     } catch {
@@ -177,7 +199,8 @@ final class VpnManager {
     private func ask(_ message: String, _ result: @escaping (String?) -> Void) {
         let reply = TunnelReply { text in DispatchQueue.main.async { result(text) } }
         // A stalled extension must not stall export or leave a latency request in flight forever.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { reply.finish(nil) }
+        let timeout: TimeInterval = message == "checkProxy" ? 8 : 2
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { reply.finish(nil) }
         load { manager in
             guard let session = manager?.connection as? NETunnelProviderSession,
                   manager?.connection.status != .invalid else { reply.finish(nil); return }
@@ -209,16 +232,27 @@ final class VpnManager {
         // NEVPNConnection, который сейчас жив, а loadAllFromPreferences каждый
         // раз создаёт новые: в логе одно изменение статуса приходило по девять
         // раз, по числу накопившихся менеджеров.
-        guard connection === manager?.connection else { return }
+        let status = connection.status
         DispatchQueue.main.async {
-            self.channel.invokeMethod("status", arguments: Self.name(for: connection.status))
+            guard connection === self.manager?.connection else { return }
+            var phase = Self.name(for: status)
+            if status == .connected {
+                self.pendingStart = nil
+            } else if status == .disconnected, let id = self.pendingStart {
+                self.pendingStart = nil
+                if StartupFailure.shared?.take(id) == true {
+                    phase = "startupFailed"
+                }
+            }
+            self.channel.invokeMethod("status", arguments: phase)
         }
     }
 
     private static func name(for status: NEVPNStatus) -> String {
         switch status {
         case .connected: return "connected"
-        case .connecting, .reasserting: return "connecting"
+        case .connecting: return "connecting"
+        case .reasserting: return "reasserting"
         case .disconnecting: return "disconnecting"
         case .disconnected, .invalid: return "disconnected"
         @unknown default: return "disconnected"
@@ -230,7 +264,10 @@ final class VpnManager {
     /// display text.
     private static func endpoint(in config: String) -> String? {
         // A share link names its server in the URL's own place for it.
-        let trimmed = config.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The local profile header is only for the core. Keep the system
+        // VPN label identical to the label of the original share link.
+        let body = config.hasPrefix("caelo-mask/") ? String(config.drop(while: { $0 != "\n" })) : config
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.contains("://"), let link = URLComponents(string: trimmed), let host = link.host {
             return link.port.map { "\(host):\($0)" } ?? host
         }

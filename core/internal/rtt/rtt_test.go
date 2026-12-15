@@ -13,9 +13,9 @@ import (
 
 var (
 	phone  = netip.MustParseAddr("10.8.1.2")
-	site   = netip.MustParseAddr("142.250.74.110")
+	site   = netip.MustParseAddr("192.0.2.1")
 	phone6 = netip.MustParseAddr("fd00::2")
-	site6  = netip.MustParseAddr("2a00:1450:4001:82a::200e")
+	site6  = netip.MustParseAddr("2001:db8::1")
 )
 
 // tcp4 builds an IPv4 TCP segment with the given flags.

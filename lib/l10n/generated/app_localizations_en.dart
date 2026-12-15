@@ -219,6 +219,225 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearance => 'Appearance';
 
   @override
+  String get masking => 'Masking';
+
+  @override
+  String get maskGroup => 'Connection';
+
+  @override
+  String get maskEnabled => 'On';
+
+  @override
+  String get maskDisabled => 'Off';
+
+  @override
+  String get maskServerProfile => 'Server profile';
+
+  @override
+  String get maskSelectProfile => 'Choose manually';
+
+  @override
+  String get maskTestProfile => 'Test profile';
+
+  @override
+  String get maskTestOnlyNote =>
+      'Only this profile will be tested. If it works, Caelo will remember it for this server.';
+
+  @override
+  String get maskTestOnlyFailed =>
+      'The profile failed the test. Saved settings are unchanged.';
+
+  @override
+  String get maskRevert => 'Restore saved profile';
+
+  @override
+  String get maskNetworkChanged => 'The network changed. Run the test again.';
+
+  @override
+  String get maskNetworkMobile => 'Mobile data';
+
+  @override
+  String get maskNetworkOffline => 'No network connection';
+
+  @override
+  String get maskAuto => 'Auto-select';
+
+  @override
+  String get maskStability => 'Extended check';
+
+  @override
+  String get maskStabilityNote =>
+      'Checks 4 HTTPS replies 5 seconds apart. For VLESS, Caelo tests two simultaneous streams. For XHTTP, it reconnects to the server first.';
+
+  @override
+  String get maskStabilitySearch =>
+      'If the connection drops, Caelo tries the next profile. The search may take a few minutes.';
+
+  @override
+  String maskStabilityProgress(int count, int total) {
+    return '$count of $total replies received';
+  }
+
+  @override
+  String get maskStable => 'Test requests · 4 of 4';
+
+  @override
+  String get maskAutoNote =>
+      'Caelo tries the last working profile first. You can choose a different profile and test it manually.';
+
+  @override
+  String get maskPriority => 'Starting profiles';
+
+  @override
+  String get maskFind => 'Find a profile';
+
+  @override
+  String get maskFinding => 'Finding a profile…';
+
+  @override
+  String maskSearching(int current, int total) {
+    return '$current of $total';
+  }
+
+  @override
+  String get maskStop => 'Stop';
+
+  @override
+  String get maskStopping => 'Finishing this attempt…';
+
+  @override
+  String get maskFound => 'Profile saved for this server';
+
+  @override
+  String get maskNotFound =>
+      'No profile passed the test. Check the network and try again.';
+
+  @override
+  String get maskUnsupported =>
+      'No compatible profiles for this configuration.';
+
+  @override
+  String get maskSearchNote =>
+      'Tests compatible profiles in order until an HTTPS request succeeds. This may take a few minutes.';
+
+  @override
+  String get maskInUse => 'Current profile';
+
+  @override
+  String get maskOn => 'On';
+
+  @override
+  String get maskOff => 'Off';
+
+  @override
+  String get maskIntro =>
+      'Changes how the direct connection to the VPN server starts. Selected profiles apply on the next connection.';
+
+  @override
+  String get maskProfiles => 'Profiles';
+
+  @override
+  String get maskNone => 'No masking';
+
+  @override
+  String get maskSearch => 'Profile name or ID';
+
+  @override
+  String get maskNoMatches => 'No matching profiles';
+
+  @override
+  String get maskReset => 'Restore default profiles';
+
+  @override
+  String get maskProbe => 'Server test';
+
+  @override
+  String get maskProbeNote =>
+      'The test sends an HTTPS request through the selected node. System routes stay unchanged.';
+
+  @override
+  String get maskTest => 'Test connection';
+
+  @override
+  String get maskTesting => 'Testing connection…';
+
+  @override
+  String get maskOK => 'Test request succeeded';
+
+  @override
+  String get maskFailed =>
+      'The server did not respond or the profile is incompatible. Try a different profile.';
+
+  @override
+  String get maskConnected =>
+      'Disconnect the VPN to run a test. Settings will apply to the next connection.';
+
+  @override
+  String get maskUse => 'Use this server';
+
+  @override
+  String get maskSaveError => 'Could not save your selection.';
+
+  @override
+  String get maskLoadError => 'Could not load profiles.';
+
+  @override
+  String get maskTestNode => 'Test server';
+
+  @override
+  String get maskUdpTitle => 'UDP · AWG and HTTP/3';
+
+  @override
+  String get maskUdpNote =>
+      'AmneziaWG reapplies the profile on rekey. VLESS over HTTP/3 supports compatible startup profiles.';
+
+  @override
+  String get maskTcpNote =>
+      'For VLESS over TCP. TLS record profiles require TLS. For HTTP/3 select UDP.';
+
+  @override
+  String maskOnResume(int seconds) {
+    return 'After $seconds s idle';
+  }
+
+  @override
+  String maskInterval(int seconds) {
+    return 'Every $seconds s during traffic';
+  }
+
+  @override
+  String maskWrites(int count) {
+    return 'TCP writes — $count';
+  }
+
+  @override
+  String maskPadding(int size) {
+    return 'Padding 1–$size B';
+  }
+
+  @override
+  String get maskBefore => 'Before handshake';
+
+  @override
+  String get maskAfter => 'After handshake';
+
+  @override
+  String get maskByte => 'B';
+
+  @override
+  String get maskMs => 'ms';
+
+  @override
+  String get maskFallback => 'Select a profile again';
+
+  @override
+  String get maskCurrent =>
+      'Server selected. Start the VPN from the home screen.';
+
+  @override
+  String get maskDefault => 'Default';
+
+  @override
   String get diagnostics => 'Diagnostics';
 
   @override
@@ -229,7 +448,73 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagnosticLogNote =>
-      'Off by default. While on, connection events are kept on this device so a problem can be reported. Keys are never recorded; server addresses are.';
+      'Off by default. Logs stay on this device. Exports contain server names, profiles, network type and traffic counters. Keys, addresses and links are hidden.';
+
+  @override
+  String get trafficChecking => 'Checking…';
+
+  @override
+  String get vpnActive => 'VPN active';
+
+  @override
+  String get trafficVerified => 'Internet access through the VPN verified';
+
+  @override
+  String get trafficNoReply =>
+      'VPN is active, but the test sites did not respond.';
+
+  @override
+  String get trafficNotVerified =>
+      'VPN is active. Traffic through the tunnel has not been confirmed.';
+
+  @override
+  String get trafficDnsIssue =>
+      'The IP address responded, but DNS could not resolve the host name.';
+
+  @override
+  String get trafficPartial =>
+      'Only some routes use the VPN. Internet check skipped.';
+
+  @override
+  String get trafficTest => 'Check internet';
+
+  @override
+  String get trafficLast => 'Last check';
+
+  @override
+  String get trafficDeviceFailed =>
+      'Xray received a reply. Requests through the phone’s VPN failed.';
+
+  @override
+  String get trafficBothFailed =>
+      'Both the device and Xray checks failed. The VPN exit is unconfirmed.';
+
+  @override
+  String get trafficEngineStalled =>
+      'Packets reached Xray. Its outbound byte counter did not increase.';
+
+  @override
+  String get trafficOutboundOnly =>
+      'The VPN sent data but received nothing during the check.';
+
+  @override
+  String get trafficNoPackets =>
+      'The checks failed and the VPN sent no additional bytes.';
+
+  @override
+  String get trafficOnlyIP =>
+      'The primary check failed. The backup address responded.';
+
+  @override
+  String get trafficHttpsFailure =>
+      'The tunnel exchanged data, but both HTTPS checks failed.';
+
+  @override
+  String get logShareError =>
+      'Could not export the log. Try copying it instead.';
+
+  @override
+  String get logIntro => 'App, core and tunnel events. Times are in UTC.';
 
   @override
   String get viewLog => 'View log';
@@ -328,6 +613,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get chosenServerUnreachable =>
       'This server is not answering. Pick another one or choose Automatic.';
+
+  @override
+  String get startupUnconfirmed =>
+      'The VPN could not verify traffic through this server during startup. Try another profile or server.';
 
   @override
   String get forgetAccountTitle => 'Disconnect the account?';

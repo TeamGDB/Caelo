@@ -2,8 +2,11 @@
 
 package vless
 
-import "errors"
+import (
+	"errors"
+	"net/netip"
+)
 
-func newIPv6Guard(int, int) (packetGuard, error) {
+func newPacketGuard(int, int, netip.AddrPort, bool) (packetGuard, error) {
 	return nil, errors.New("a descriptor guard is unavailable on Windows")
 }

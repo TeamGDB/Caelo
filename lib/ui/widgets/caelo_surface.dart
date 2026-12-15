@@ -95,15 +95,19 @@ class CaeloPanel extends StatelessWidget {
 /// An icon-only action with the same hit target and surface on every platform.
 class CaeloIconButton extends StatelessWidget {
   const CaeloIconButton({
-    required this.icon,
+    this.icon,
+    this.glyph,
     required this.semanticLabel,
+    this.semanticValue,
     required this.onPressed,
     this.foreground,
     super.key,
-  });
+  }) : assert((icon == null) != (glyph == null));
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? glyph;
   final String semanticLabel;
+  final String? semanticValue;
   final VoidCallback? onPressed;
   final Color? foreground;
 
@@ -113,6 +117,7 @@ class CaeloIconButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: semanticLabel,
+      value: semanticValue,
       child: CupertinoButton(
         padding: EdgeInsets.zero,
         minimumSize: const Size.square(CaeloSize.minimumTarget),
@@ -128,10 +133,10 @@ class CaeloIconButton extends StatelessWidget {
           ),
           child: SizedBox.square(
             dimension: CaeloSize.minimumTarget,
-            child: Icon(
-              icon,
-              size: 21,
-              color: foreground ?? palette.foreground,
+            child: Center(
+              child:
+                  glyph ??
+                  Icon(icon, size: 21, color: foreground ?? palette.foreground),
             ),
           ),
         ),

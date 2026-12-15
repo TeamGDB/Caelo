@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 
+import 'access_network.dart';
 import 'config_store.dart';
 import 'diagnostics.dart';
 import 'tunnel.dart';
 import 'tunnel_controller.dart';
 import 'ffi/core_library.dart';
+import 'mask_picker.dart';
+import 'masking.dart';
 import 'node_chooser.dart';
 import 'settings_store.dart';
 import 'subscription.dart';
@@ -174,20 +179,40 @@ abstract interface class ServerCatalog {
   Future<void> activate(ServerOption server);
 }
 
-class SubscriptionServerCatalog implements ServerCatalog {
+abstract interface class MaskingCatalog implements ServerCatalog {
+  Future<ServerProfiles> profilesFor(ServerOption server);
+
+  @override
+  Future<int?> measureLatency(
+    ServerOption server, {
+    MaskSearch search = MaskSearch.single,
+    MaskProfile? exact,
+    bool Function()? cancelled,
+    void Function(MaskAttempt)? onAttempt,
+  });
+}
+
+class SubscriptionServerCatalog implements MaskingCatalog {
   SubscriptionServerCatalog({
     Future<List<Subscription>> Function()? loadSubscriptions,
     Future<List<StoredConfig>> Function()? loadConfigurations,
     Future<Map<String, dynamic>> Function(String)? probeConfiguration,
+    MaskStabilityProbe? verifyConfiguration,
+    MaskPicker? maskPicker,
     Future<String> Function(StoredConfig)? protocolOfConfiguration,
   }) : _loadSubscriptions = loadSubscriptions ?? SubscriptionStore.all,
        _loadConfigurations = loadConfigurations ?? ConfigStore.list,
        _probeConfiguration = probeConfiguration ?? _probe,
+       _verifyConfiguration =
+           verifyConfiguration ?? NodeChooser.verifyStability,
+       _maskPicker = maskPicker ?? MaskPicker.local,
        _protocolOfConfiguration = protocolOfConfiguration ?? _protocolOfStored;
 
   final Future<List<Subscription>> Function() _loadSubscriptions;
   final Future<List<StoredConfig>> Function() _loadConfigurations;
   final Future<Map<String, dynamic>> Function(String) _probeConfiguration;
+  final MaskStabilityProbe _verifyConfiguration;
+  final MaskPicker _maskPicker;
   final Future<String> Function(StoredConfig) _protocolOfConfiguration;
 
   /// Every configuration a row stands for, by row id. Usually one; a
@@ -197,6 +222,39 @@ class SubscriptionServerCatalog implements ServerCatalog {
 
   /// The configuration of a row that last carried traffic.
   final Map<String, String> _working = {};
+
+  // Only the most recent explicit profile test may replace a preflight.
+  // Never reuse a background ping, or skip the system tunnel's own check.
+  ({
+    String server,
+    Digest endpoint,
+    int network,
+    int revision,
+    MaskAttempt attempt,
+    int latency,
+    Stopwatch age,
+  })?
+  _tested;
+
+  Future<(int, MaskAttempt)?> _takeTest(ServerOption server) async {
+    final test = _tested;
+    _tested = null;
+    if (test == null || test.server != server.id) return null;
+    final configId = server.configId;
+    final raw = configId == null
+        ? _working[server.id]
+        : await ConfigStore.readById(configId);
+    if (raw == null ||
+        test.endpoint != sha256.convert(utf8.encode(raw)) ||
+        await _maskPicker.history.lookup(raw) != test.attempt.profile?.id ||
+        test.network != NetworkMonitor.instance.revision ||
+        test.revision != SettingsStore.maskingChanges.value ||
+        test.age.elapsed >= const Duration(minutes: 1) ||
+        (configId == null && _working[server.id] != raw)) {
+      return null;
+    }
+    return (test.latency, test.attempt);
+  }
 
   @override
   Future<List<ServerOption>> load() async {
@@ -328,36 +386,116 @@ class SubscriptionServerCatalog implements ServerCatalog {
     }
   }
 
+  Iterable<String> _orderedEndpoints(ServerOption server) {
+    final all = _endpoints[server.id] ?? const <String>[];
+    final known = _working[server.id];
+    return [?known, ...all.where((e) => e != known)];
+  }
+
   @override
-  Future<int?> measureLatency(ServerOption server) async {
+  Future<ServerProfiles> profilesFor(ServerOption server) async {
+    final configId = server.configId;
+    final endpoints = configId == null
+        ? _orderedEndpoints(server)
+        : <String>[?await ConfigStore.readById(configId)];
+    final selection = SettingsStore.currentMasking;
+    final profiles = <String, MaskProfile>{};
+    MaskProfile? saved;
+    var disabled = false;
+    for (final raw in endpoints) {
+      final options = await _maskPicker.profilesFor(raw, selection);
+      saved ??= options.saved;
+      disabled |= options.disabled;
+      for (final profile in options.profiles) {
+        profiles[profile.id] = profile;
+      }
+    }
+    return ServerProfiles(
+      profiles.values.toList(),
+      saved: saved,
+      disabled: disabled && profiles.isEmpty,
+    );
+  }
+
+  @override
+  Future<int?> measureLatency(
+    ServerOption server, {
+    MaskSearch search = MaskSearch.single,
+    MaskProfile? exact,
+    bool Function()? cancelled,
+    void Function(MaskAttempt)? onAttempt,
+  }) async {
     if (!server.available) return null;
+    if (search == MaskSearch.full || _tested?.server == server.id) {
+      _tested = null;
+    }
+    final selection = SettingsStore.currentMasking;
+    final revision = SettingsStore.maskingChanges.value;
+    final network = NetworkMonitor.instance.revision;
+    bool stopped() =>
+        network != NetworkMonitor.instance.revision ||
+        revision != SettingsStore.maskingChanges.value ||
+        (cancelled?.call() ?? false);
+    Future<int?> measure(String endpoint) async {
+      bool stale() =>
+          stopped() ||
+          (server.configId == null &&
+              !(_endpoints[server.id]?.contains(endpoint) ?? false));
+      try {
+        MaskAttempt? last;
+        final result = await _maskPicker.probe(
+          endpoint,
+          selection,
+          send: _probeConfiguration,
+          server: server.name,
+          protocol: server.protocol,
+          verify: _verifyConfiguration,
+          exact: exact,
+          search: search,
+          cancelled: stale,
+          onAttempt: (step) {
+            last = step;
+            onAttempt?.call(step);
+          },
+        );
+        if (stale()) return null;
+        final latency = (result?['latency_ms'] as num?)?.round();
+        if (search == MaskSearch.full &&
+            latency != null &&
+            last?.profile != null) {
+          _tested = (
+            server: server.id,
+            endpoint: sha256.convert(utf8.encode(endpoint)),
+            network: network,
+            revision: revision,
+            attempt: last!,
+            latency: latency,
+            age: Stopwatch()..start(),
+          );
+        }
+        return latency;
+      } on Object {
+        return null;
+      }
+    }
+
     final configId = server.configId;
     if (configId != null) {
       final endpoint = await ConfigStore.readById(configId);
       if (endpoint == null || endpoint.trim().isEmpty) return null;
-      return _latencyOf(endpoint);
+      return measure(endpoint);
     }
     // The one that worked last first, then the rest in the order served.
-    final all = _endpoints[server.id] ?? const <String>[];
-    final known = _working[server.id];
-    for (final endpoint in [?known, ...all.where((e) => e != known)]) {
+    for (final endpoint in _orderedEndpoints(server)) {
       if (endpoint.trim().isEmpty) continue;
-      final latency = await _latencyOf(endpoint);
+      if (stopped()) return null;
+      final latency = await measure(endpoint);
       if (latency != null) {
         _working[server.id] = endpoint;
         return latency;
       }
     }
     return null;
-  }
-
-  Future<int?> _latencyOf(String endpoint) async {
-    try {
-      final result = await _probeConfiguration(endpoint);
-      return (result['latency_ms'] as num?)?.round();
-    } on Object {
-      return null;
-    }
   }
 
   @override
@@ -384,6 +522,7 @@ class SubscriptionServerCatalog implements ServerCatalog {
 class ServerSelectionController extends ChangeNotifier {
   ServerSelectionController(
     this.catalog, {
+    this.liveXHttp = false,
     this.readSelected = SettingsStore.selectedServerId,
     this.writeSelected = SettingsStore.setSelectedServerId,
     this.activateConfiguration = ConfigStore.select,
@@ -403,6 +542,7 @@ class ServerSelectionController extends ChangeNotifier {
   });
 
   final ServerCatalog catalog;
+  final bool liveXHttp;
 
   /// Where [notes] are read from.
   final Future<List<Subscription>> Function() loadSubscriptions;
@@ -510,6 +650,8 @@ class ServerSelectionController extends ChangeNotifier {
   /// The server the last connection was actually made through. Differs from
   /// [selected] when that is the automatic entry.
   ServerOption? active;
+  final _probedMasks = <String, MaskAttempt>{};
+  MaskAttempt? activeMask;
 
   /// The server being prepared, if one is.
   ///
@@ -539,7 +681,9 @@ class ServerSelectionController extends ChangeNotifier {
 
   /// Measurements in flight, by server id, so a connection can wait for one
   /// instead of probing the same server at the same moment.
-  final _measuring = <String, Future<int?>>{};
+  final _measuring =
+      <String, ({int revision, int generation, Future<int?> result})>{};
+  int _maskGeneration = 0;
   int _measureGeneration = 0;
   Timer? _latencyRefreshTimer;
   bool _tunnelActive = false;
@@ -559,6 +703,79 @@ class ServerSelectionController extends ChangeNotifier {
   }
 
   bool get tunnelActive => _tunnelActive;
+
+  void networkChanged() {
+    Diagnostics.event('network_change', {'active': _tunnelActive});
+    _maskGeneration++;
+    _probedMasks.clear();
+    if (catalog case final SubscriptionServerCatalog source) {
+      source._working.clear();
+    }
+    maskingChanged();
+  }
+
+  Future<ServerProfiles> profilesFor(ServerOption server) async {
+    if (!server.connectable) return const ServerProfiles([]);
+    if (catalog case final MaskingCatalog source) {
+      return source.profilesFor(server);
+    }
+    return const ServerProfiles([]);
+  }
+
+  /// Never carry an old profile's ping or failure into the new selection.
+  void maskingChanged() {
+    _measureGeneration++;
+    _measuredAt.clear();
+    _latencyRefreshTimer?.cancel();
+    servers = [
+      for (final server in servers)
+        if (server.connectable) server._measured(null, false) else server,
+    ];
+    selected = servers.where((s) => s.id == selected?.id).firstOrNull;
+    notifyListeners();
+    if (_listOpen || _measuresInBackground) {
+      _scheduleMeasurement(const Duration(seconds: 2));
+    }
+  }
+
+  /// A one-off local test. Never request keys, change the selected node,
+  /// or compete with the same peer in an active system tunnel.
+  Future<int?> testConnection(
+    ServerOption server, {
+    MaskProfile? exact,
+    void Function(MaskAttempt)? onAttempt,
+    bool Function()? cancelled,
+  }) async {
+    if (_tunnelActive ||
+        !server.connectable ||
+        !servers.any((s) => s.id == server.id)) {
+      return null;
+    }
+    final revision = SettingsStore.maskingChanges.value;
+    final generation = _maskGeneration;
+    bool stopped() =>
+        generation != _maskGeneration ||
+        _tunnelActive ||
+        (cancelled?.call() ?? false) ||
+        !servers.any((s) => s.id == server.id && s.connectable);
+    final latency = await _measureOnce(
+      server,
+      search: MaskSearch.full,
+      exact: exact,
+      cancelled: stopped,
+      onAttempt: onAttempt,
+    );
+    if (stopped() || revision != SettingsStore.maskingChanges.value) {
+      return null;
+    }
+    if (latency == null) {
+      // One rejected profile says nothing about the last working one.
+      if (exact == null) _recordUnreachable(server.id);
+    } else {
+      _recordLatency(server.id, latency);
+    }
+    return latency;
+  }
 
   /// Whether the list is open in front of somebody (#156).
   ///
@@ -671,6 +888,7 @@ class ServerSelectionController extends ChangeNotifier {
     bool justOpened = false,
   }) async {
     if (!backgroundMeasurement) return;
+    if (NetworkMonitor.instance.current == AccessNetwork.offline) return;
     if (!_listOpen && !_measuresInBackground) return;
     for (final server in [...servers]) {
       if (generation != _measureGeneration) return;
@@ -746,6 +964,8 @@ class ServerSelectionController extends ChangeNotifier {
 
   void _considerFaster() {
     if (!_tunnelActive || !isAutomatic) return;
+    // A quick background reply cannot justify leaving a verified tunnel.
+    if (SettingsStore.currentMasking.stabilityEnabled) return;
     final current = active;
     final own = current?.latencyMs;
     if (current == null || own == null) return;
@@ -840,6 +1060,126 @@ class ServerSelectionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// iOS can keep the first successful XHTTP connection in the extension.
+  /// Only use this for one unambiguous endpoint and a pinned server.
+  Future<PreparedConnection?> _tryLiveXHttp(
+    SubscriptionServerCatalog source,
+    ServerOption server,
+    bool Function() userCancelled,
+  ) async {
+    final settings = SettingsStore.currentMasking;
+    if (!settings.autoEnabled || !server.protocol.contains('XHTTP')) {
+      return null;
+    }
+    final path = NetworkMonitor.instance.current;
+    final revision = SettingsStore.maskingChanges.value;
+    bool stopped() =>
+        userCancelled() ||
+        selected?.id != server.id ||
+        NetworkMonitor.instance.current != path ||
+        SettingsStore.maskingChanges.value != revision;
+    final configId = server.configId;
+    Future<String?> current() async {
+      if (configId != null) return ConfigStore.readById(configId);
+      final endpoints = source._orderedEndpoints(server);
+      return endpoints.length == 1 ? endpoints.single : null;
+    }
+
+    final raw = await current();
+    if (raw == null) return null;
+    final picker = source._maskPicker;
+    final options = await picker.profilesFor(raw, settings);
+    final candidates = options.profiles.take(MaskPicker.connectLimit).toList();
+    if (candidates.isEmpty || candidates.first.transport != MaskTransport.tcp) {
+      return null;
+    }
+    final first = candidates.first;
+    final config = await picker.forConnection(raw, settings);
+    if (stopped() ||
+        await current() != raw ||
+        picker.validate(config)['mask_profile'] != first.id) {
+      return const PreparedConnection.cancelled();
+    }
+    await source.activate(server);
+    if (stopped()) return const PreparedConnection.cancelled();
+    active = server;
+    activeMask = (
+      profile: first,
+      number: 1,
+      total: candidates.length,
+      checks: null,
+    );
+    notifyListeners();
+    Diagnostics.event('target', {
+      'server': Diagnostics.nodeLabel(server.name),
+      'selection': 'manual',
+      'preflight': 'live',
+      'profile': first.id,
+      'extended': settings.stabilityEnabled,
+    });
+
+    // The OS briefly withdraws the default path during VPN transitions.
+    Future<void> waitForPath() async {
+      if (NetworkMonitor.instance.current == AccessNetwork.offline) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      }
+    }
+
+    Future<void> remember() async {
+      await waitForPath();
+      if (await current() != raw || stopped()) return;
+      await picker.history.remember(raw, first.id);
+    }
+
+    Future<PreparedConnection> remaining() async {
+      await waitForPath();
+      final network = NetworkMonitor.instance.revision;
+      bool cancelled() =>
+          stopped() || network != NetworkMonitor.instance.revision;
+      for (final profile in candidates.skip(1)) {
+        if (cancelled() || await current() != raw) {
+          return const PreparedConnection.cancelled();
+        }
+        MaskAttempt? attempt;
+        final latency = await _measureOnce(
+          server,
+          search: MaskSearch.connect,
+          exact: profile,
+          cancelled: cancelled,
+          onAttempt: (step) => attempt = step,
+        );
+        if (cancelled() || await current() != raw) {
+          return const PreparedConnection.cancelled();
+        }
+        if (latency == null) continue;
+        await source.activate(server);
+        if (cancelled()) return const PreparedConnection.cancelled();
+        activeMask = attempt;
+        _recordLatency(server.id, latency);
+        Diagnostics.event('target', {
+          'server': Diagnostics.nodeLabel(server.name),
+          'selection': 'manual',
+          'preflight': 'retry',
+          'profile': profile.id,
+          'rtt_ms': latency,
+        });
+        return PreparedConnection.ready(server.id, latencyMs: latency);
+      }
+      _recordUnreachable(server.id);
+      return const PreparedConnection.failed(TunnelFailure.startupUnconfirmed);
+    }
+
+    return PreparedConnection.ready(
+      server.id,
+      live: (
+        config: config,
+        extended: settings.stabilityEnabled,
+        remember: remember,
+        remaining: remaining,
+      ),
+    );
+  }
+
   /// Decides what the next connection goes through and makes it the active
   /// configuration. The [TunnelController] calls this before every attempt.
   ///
@@ -854,8 +1194,16 @@ class ServerSelectionController extends ChangeNotifier {
   /// then keys are asked for on offered servers, before giving up.
   Future<PreparedConnection> prepareConnection(
     Set<String> tried,
-    bool Function() cancelled,
+    bool Function() userCancelled,
   ) async {
+    final network = NetworkMonitor.instance.revision;
+    bool cancelled() =>
+        userCancelled() || network != NetworkMonitor.instance.revision;
+    if (NetworkMonitor.instance.current == AccessNetwork.offline) {
+      return const PreparedConnection.failed(TunnelFailure.noServerReachable);
+    }
+    _probedMasks.clear();
+    activeMask = null;
     // What the panel says now, before anything is probed (#124): a server
     // removed a minute ago should neither be tried nor be shown.
     if (tried.isEmpty) {
@@ -891,10 +1239,29 @@ class ServerSelectionController extends ChangeNotifier {
           TunnelFailure.chosenServerUnreachable,
         );
       }
-      // Checked on every press, like automatic (#123). Handing the tunnel a
-      // configuration nobody has tried is how a server removed in the panel
-      // came to be shown as connected.
-      final latency = await _probe(choice);
+      // The subscription check still runs first. Do not spend another
+      // stability window on the exact profile the person just tested.
+      final source = catalog;
+      if (liveXHttp && choice.protocol.contains('XHTTP')) {
+        await _measuring[choice.id]?.result;
+        if (cancelled()) return const PreparedConnection.cancelled();
+      }
+      final tested =
+          source is SubscriptionServerCatalog &&
+              !_measuring.containsKey(choice.id)
+          ? await source._takeTest(choice)
+          : null;
+      if (cancelled()) return const PreparedConnection.cancelled();
+      if (tested != null) _probedMasks[choice.id] = tested.$2;
+      if (tested == null &&
+          liveXHttp &&
+          source is SubscriptionServerCatalog &&
+          !_measuring.containsKey(choice.id)) {
+        final live = await _tryLiveXHttp(source, choice, userCancelled);
+        if (cancelled()) return const PreparedConnection.cancelled();
+        if (live != null) return live;
+      }
+      final latency = tested?.$1 ?? await _probe(choice, cancelled);
       if (cancelled()) return const PreparedConnection.cancelled();
       if (latency == null) {
         _recordUnreachable(choice.id);
@@ -904,10 +1271,17 @@ class ServerSelectionController extends ChangeNotifier {
       }
       _recordLatency(choice.id, latency);
       await catalog.activate(choice);
+      activeMask = _probedMasks[choice.id];
       active =
           servers.where((each) => each.id == choice.id).firstOrNull ?? choice;
       notifyListeners();
-      Diagnostics.record('connecting through ${choice.name}, picked by hand');
+      Diagnostics.event('target', {
+        'server': Diagnostics.nodeLabel(choice.name),
+        'selection': 'manual',
+        'preflight': tested == null ? 'new' : 'recent_test',
+        'profile': activeMask?.profile?.id,
+        'rtt_ms': latency,
+      });
       return PreparedConnection.ready(choice.id, latencyMs: latency);
     }
 
@@ -946,6 +1320,13 @@ class ServerSelectionController extends ChangeNotifier {
 
     final (server, latency) = found;
     await catalog.activate(server);
+    activeMask = _probedMasks[server.id];
+    Diagnostics.event('target', {
+      'server': Diagnostics.nodeLabel(server.name),
+      'selection': 'automatic',
+      'profile': activeMask?.profile?.id,
+      'rtt_ms': latency,
+    });
     _recordLatency(server.id, latency);
     active =
         servers.where((each) => each.id == server.id).firstOrNull ?? server;
@@ -1006,7 +1387,7 @@ class ServerSelectionController extends ChangeNotifier {
             )
             .firstOrNull;
         if (node == null) continue;
-        final latency = await _measureOnce(node);
+        final latency = await _probe(node, cancelled);
         if (latency != null) return (node, latency);
       } on Object catch (error) {
         Diagnostics.record('asking for keys failed', error: error);
@@ -1048,7 +1429,7 @@ class ServerSelectionController extends ChangeNotifier {
       while (next < candidates.length) {
         final server = candidates[next++];
         if (!finished && !cancelled()) {
-          final latency = await _probe(server);
+          final latency = await _probe(server, () => finished || cancelled());
           if (latency != null && !finished) {
             answered.add((server, latency));
             grace ??= Timer(fastestGrace, settle);
@@ -1088,21 +1469,60 @@ class ServerSelectionController extends ChangeNotifier {
 
   /// Measures [server], or joins the measurement of it already in flight.
   ///
-  /// Every probe of a server goes through here: background measuring,
-  /// choosing at connect, provisioning. Two at once are two devices with one
-  /// key, and the server keeps a single session per key: the one that
-  /// handshook last is answered and the other reads as a dead server. That
-  /// was fi-pine answering every other time on an iPhone (#146).
-  Future<int?> _measureOnce(ServerOption server) {
+  /// Serialize all probes for a server, including background measurements.
+  /// Two concurrent handshakes with one key can displace each other on a
+  /// single-session peer and make a working server appear offline (#146).
+  Future<int?> _measureOnce(
+    ServerOption server, {
+    MaskSearch search = MaskSearch.single,
+    MaskProfile? exact,
+    bool Function()? cancelled,
+    void Function(MaskAttempt)? onAttempt,
+  }) {
+    final revision = SettingsStore.maskingChanges.value;
+    final generation = _maskGeneration;
     final inFlight = _measuring[server.id];
-    if (inFlight != null) return inFlight;
-    final pending = catalog
-        .measureLatency(server)
-        .then<int?>((latency) => latency, onError: (_) => null);
-    _measuring[server.id] = pending;
+    if (inFlight != null &&
+        inFlight.generation == generation &&
+        inFlight.revision == revision &&
+        (!SettingsStore.currentMasking.autoEnabled ||
+            search == MaskSearch.single)) {
+      return inFlight.result;
+    }
+    // Let an existing native probe release the same peer before a new search.
+    bool stopped() =>
+        generation != _maskGeneration ||
+        revision != SettingsStore.maskingChanges.value ||
+        (cancelled?.call() ?? false);
+    Future<int?> measure() async {
+      if (inFlight != null) await inFlight.result;
+      if (stopped()) return null;
+      if (catalog case final MaskingCatalog source) {
+        return source.measureLatency(
+          server,
+          search: search,
+          exact: exact,
+          // A single unmasked or manually configured probe can be shared
+          // with a connect that took over from the test screen.
+          cancelled: SettingsStore.currentMasking.autoEnabled ? stopped : null,
+          onAttempt: onAttempt,
+        );
+      }
+      return catalog.measureLatency(server);
+    }
+
+    final pending = measure().then<int?>(
+      (latency) => latency,
+      onError: (_) => null,
+    );
+    _measuring[server.id] = (
+      revision: revision,
+      generation: generation,
+      result: pending,
+    );
     unawaited(
       pending.whenComplete(() {
-        if (identical(_measuring[server.id], pending)) {
+        if (identical(_measuring[server.id]?.result, pending)) {
           _measuring.remove(server.id);
         }
       }),
@@ -1110,13 +1530,25 @@ class ServerSelectionController extends ChangeNotifier {
     return pending;
   }
 
-  Future<int?> _probe(ServerOption server) async {
-    final latency = await _measureOnce(server);
-    Diagnostics.record(
-      latency == null
-          ? 'probe: ${server.name} did not answer'
-          : 'probe: ${server.name} answered in ${latency}ms',
+  Future<int?> _probe(ServerOption server, bool Function() cancelled) async {
+    MaskAttempt? attempt;
+    final latency = await _measureOnce(
+      server,
+      search: MaskSearch.connect,
+      cancelled: cancelled,
+      onAttempt: (current) => attempt = current,
     );
+    if (!cancelled() && latency != null && attempt != null) {
+      _probedMasks[server.id] = attempt!;
+    }
+    if (!cancelled()) {
+      Diagnostics.event('server_probe', {
+        'server': Diagnostics.nodeLabel(server.name),
+        'result': latency == null ? 'failed' : 'ok',
+        'rtt_ms': latency,
+        'profile': attempt?.profile?.id,
+      });
+    }
     return latency;
   }
 
@@ -1147,12 +1579,15 @@ class ServerSelectionController extends ChangeNotifier {
 
   /// Forgets everything held in memory. For when the account is forgotten.
   void clear() {
+    _maskGeneration++;
     _loadGeneration++;
     _measureGeneration++;
     _latencyRefreshTimer?.cancel();
     servers = const [];
     selected = null;
     active = null;
+    activeMask = null;
+    _probedMasks.clear();
     preparing = null;
     notifyListeners();
   }
@@ -1188,6 +1623,7 @@ class ServerSelectionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _maskGeneration++;
     _loadGeneration++;
     _measureGeneration++;
     _latencyRefreshTimer?.cancel();

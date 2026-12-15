@@ -125,7 +125,7 @@ func (c *Controller) Start(configText string) (*Status, error) {
 	// own type: deviceHandle reads the Windows LUID from it by type, and a
 	// wrapper there would hand routing an adapter handle of zero.
 	meter := rtt.New()
-	dev := device.NewDevice(rtt.Wrap(tunDevice, meter), conn.NewDefaultBind(), diag.DeviceLogger())
+	dev := device.NewDevice(rtt.Wrap(tunDevice, meter), cfg.WrapBind(conn.NewDefaultBind()), diag.DeviceLogger())
 
 	fail := func(err error) (*Status, error) {
 		dev.Close()

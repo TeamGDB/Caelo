@@ -82,8 +82,10 @@ standard library.
 ### VLESS address families on hosted devices
 
 Before Android or an Apple packet extension creates its interface, `caelo_describe`
-pins the endpoint and verifies IPv6 through that VLESS exit. Two explicit IPv6
-destinations receive certificate-verified TLS handshakes; either success enables
+pins the endpoint. For masked VLESS on iOS, the live Xray instance checks IPv6
+once the tunnel has passed its startup check and the phone requests IPv6.
+Other hosted clients check during preparation. Two explicit IPv6
+destinations receive certificate-verified TLS handshakes. Either success enables
 IPv6, and the probe is bounded to three seconds. Failure or timeout means IPv4-only.
 Validation and subscription parsing remain network-free. The prepared configuration
 is consumed once by the matching `caelo_connect_fd`, expires after 30 seconds, and
@@ -170,14 +172,158 @@ Only a reply that came back through the tunnel proves the node works.
 
 The server list uses the separate
 `caelo_measure_latency(config, url, timeoutMs)` call. It performs the same
-proving request first and then reports a second, warm HTTPS round trip as
-`latency_ms`. This deliberately is not called ICMP ping: the value describes
-real traffic through an established AmneziaWG/WireGuard tunnel, while
-`caelo_probe.elapsed_ms` keeps its original cold availability semantics.
+proving request first. For AWG, `latency_ms` measures a TCP round trip
+through the exit, falling back to the handshake or a second HTTPS request.
+VLESS times a second HTTPS request. `elapsed_ms` covers the first request,
+including establishment.
 
 Junk packets, header magic ranges and signature packets are passed to the device layer as
 the strings they arrived as. That grammar already has one implementation and does not need
 a second one here to disagree with it.
+
+### Connection masking
+
+The mask or wand on the home screen and **Settings → Connection → Masking** open
+the same controls. With the VPN disconnected, select a provisioned server,
+run **Test connection**, enable masking and repeat. This checks
+HTTPS inside a temporary tunnel and reports the measured latency. It
+doesn't switch the selected server until you choose **Use this server**.
+The next connection uses the saved settings. UDP and TCP can be turned off
+independently. The master switch defaults to off.
+
+The [client's optional auto-selector](../lib/core/mask_picker.dart) uses
+`caelo_validate` to skip incompatible profiles before opening a socket. It
+tries the last successful profile for that exact configuration, the manual
+preference and then the remaining built-in profiles in catalogue order.
+By default the first HTTPS 2xx wins. The app probes one candidate per configuration
+in background measurements and up to four when connecting. **Find a profile**
+allows the entire compatible list for the selected server. Cancellation
+discards the pending result and prevents further attempts. A failed search
+never enables a plain fallback. Only explicit transport settings can do that.
+
+**Extended check** is an opt-in setting for automatic profile selection.
+`caelo_measure_stability` keeps one tunnel open for four nonempty HTTPS
+2xx responses. The first request uses the normal cold deadline. Each later
+request starts five seconds after the previous reply and has at most five
+seconds to complete. Redirects fail the check. AmneziaWG retains one device
+and UDP bind. A VLESS probe also forbids reopening the HTTP stream. The
+reported latency excludes the waits. `caelo_stability_progress` reads the
+reply count or cancels one pending check by its token. For VLESS, the final
+step also requires two new concurrent TLS streams to the same target.
+In the standalone test XHTTP starts a separate Xray with the same profile and an empty connection
+pool so that a surviving connection cannot hide a failed reconnect.
+Vision uses the running proxy. Neither test requests additional HTTP bodies.
+
+For a manually selected server the app can consume the last successful
+profile test once within 60 seconds. It checks the exact configuration
+digest, saved profile, network and settings revisions after subscription
+sync. Automatic server selection still probes its candidates independently.
+
+On iOS, a manually selected XHTTP node with a single configuration can
+start the first automatic TCP profile directly in the packet extension.
+Without a recent manual result, the extension verifies its live Xray before
+forwarding device packets. The optional extended check runs the same four
+HTTPS requests and two new TLS streams on that instance within 28 seconds.
+It retains the working transport on success. A rejected startup can trigger
+standalone checks of up to three other profiles for the same node.
+
+The app requires `stability_checks == 4` before promoting a profile, including
+a previous winner. Short background measurements can still populate the
+latency list. In this mode they cannot save a profile or trigger a move to a
+faster server.
+
+**Test profile** checks exactly the selected compatible profile. A failed
+test preserves the last working profile and the server's previous latency.
+The local history contains at most 128 SHA-256 digests and their profile
+IDs. For a known Wi-Fi or mobile data path, the digest includes the path
+type and the exact configuration. Forgetting the account clears it. No selection data is
+included in subscription requests. The core receives the verified profile
+using the same header as a manual choice.
+
+Flutter and [the Go core](internal/zapret2/) read the same
+[catalogue](internal/zapret2/profiles.json). The app prefixes a runtime
+copy of the node with `caelo-mask/1 <udp-id> <tcp-id>\n`. Each field is a
+built-in ID or `off`. The core validates the version, IDs and transport.
+No marker goes into subscription storage or requests to the provider.
+The old `caelo-awg-start/1` marker retains the signatures-first behaviour.
+Use a matching core in the app, tunnel service and extension.
+
+Registered protocols opt in by implementing
+[`protocol.Maskable`](internal/protocol/protocol.go). Apply the relevant
+part of `zapret2.Selection` to a connection-local copy. Preserve the plan
+in `Pin`, `Prepare`, `Dial`, `Attach` and `Create`. A UDP adapter can
+describe the initial batch with `DatagramLayout` and provide send, reply
+and TTL callbacks. A stream adapter uses `Selection.Stream()` at the
+socket boundary. Each adapter checks its own compatibility constraints.
+
+AmneziaWG uses [a bind wrapper](internal/awg/startup.go). With positive
+`Jc`, the default `udplen-jumbo-late` sends one 1600-byte noise datagram,
+waits 160 ms, then sends any I1–I5 signatures and the original initiation.
+The bind recognises new initiations using the peer's MAC1, including
+retries and rekeys. The old local header keeps its one-shot behaviour.
+The previous `udplen-jumbo-only-delay` sends
+the signatures before the noise. The [bundled Lua functions](ATTRIBUTION.md#zapret2)
+work with local options and packet data. No external scripts are accepted.
+
+VLESS over TCP uses Xray's per-outbound `finalmask` fragment settings
+below TLS or REALITY. `tcp-split`, `tcp-multi` and `tcp-compact` change the
+way Xray splits the first write while preserving its bytes. The OS may
+coalesce writes. Other profiles apply bounded, ordered byte ranges through
+a per-outbound Xray mask. TLS record changes require TLS. HTTP/3-only XHTTP
+can use compatible UDP preambles. Neither adapter requires a packet
+interception driver or a second server. The optional `tcp-xhttp-share`
+profile uses one XHTTP client for compatible HTTP/2 links without custom
+`extra` settings. It cannot help if the first connection carries no response.
+
+### Direct AmneziaWG trials
+
+`caelo-probe -trial` reads one local AWG configuration, one endpoint JSON
+object or a VLESS link from standard input. Run each profile sequentially.
+Use a test peer that has no other live sessions.
+
+```sh
+go build -o build/caelo-probe ./cmd/caelo-probe
+build/caelo-probe -trial list
+for profile in baseline app baseline; do
+  build/caelo-probe -trial "$profile" -timeout 10s < /path/to/test.conf
+done
+build/caelo-probe -trial tcp-split -timeout 10s < /path/to/test.link
+```
+
+`baseline` preserves the supplied configuration, including existing
+obfuscation. `app` runs the default profile for that transport through the
+same Go path as the application. For an AWG comparison, pass
+`-trial app -pair baseline-first` or `-trial app -pair profile-first`.
+The second probe reopens the port selected by the OS for the first probe
+after a one-second pause. A new process starts with a fresh socket. Compare
+both orders and report reused ports separately. Port reuse on the host does
+not guarantee the same external mapping.
+
+| Profiles | Effect |
+| --- | --- |
+| `dtls`, `quic`, `stun`, `ntp`, `dht-dn`, `fake-*` | Send a preamble before the first AWG batch. The DHT operation applies to the sample. The numbered profiles repeat the upstream default QUIC sample. |
+| `send`, `send-delay`, `drop-noise` | Retry the first initiation once after 250 ms of silence, delay it, or omit its optional signature and junk packets. |
+| `udplen-junk*`, `udplen-jumbo-*`, `udplen-1200-only*`, `dht-junk` | Resize the last junk datagram. Some variants move it first or omit other junk. Requires a positive `Jc`. The initiation is unchanged. |
+| Other `udplen-*` and `stun-pad` | Adjust only the random trailer of the first initiation. Requires `RandomTrailers`. |
+| `pktmod-*`, `dtls-ttl`, `quic-ttl` | Set the IPv4 TTL on this tunnel's socket. The latter two restore the original value before the AWG batch. |
+
+Other profiles combine these actions. Each trial uses the same destination
+as its input. Some profiles act on outgoing traffic after an idle period
+or at a bounded interval. Transport padding is applied by AWG before
+encryption. Lua sees lengths and sample data.
+The Go code enforces the minimum initiation size. The OS decides whether
+to fragment an oversized UDP datagram. A successful send cannot prove
+fragmentation on the wire. A profile incompatible with a node fails explicitly.
+
+Each run reports the profile, HTTP status when available and elapsed time
+as JSON. VLESS reports the transport variant. AWG also reports packet
+counts and the authenticated handshake. The CLI omits response bodies and peer
+addresses. Handshake timing starts at the device initiation event, including
+any preamble delay. The largest UDP payload is measured before OS fragmentation.
+The default request is to `https://ifconfig.me/ip`. Use `-url` to supply a
+different HTTPS endpoint. Success requires a 2xx response and, for AWG,
+an authenticated handshake.
+Zero received datagrams alone cannot establish where packets were lost.
 
 **Never point this at a config you care about keeping private from your shell history, and
 never commit one.** Keep real configs outside the working tree.

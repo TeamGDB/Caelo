@@ -109,7 +109,7 @@ class AndroidTunnelClient implements TunnelClient {
     Diagnostics.record('connect requested');
 
     try {
-      final configText = await ConfigStore.read();
+      final configText = await ConfigStore.readForConnection();
       if (configText == null) {
         // Nothing to connect to is not a failure of the tunnel. Saying "could
         // not connect" would send someone hunting for a network problem that
@@ -128,10 +128,10 @@ class AndroidTunnelClient implements TunnelClient {
       }
 
       final description = await CoreLibrary.describe(configText);
+      Diagnostics.tunnelStart(configText);
       final protocol = TunnelProtocol.fromCore(description);
       Diagnostics.record(
         'configuration read: ${protocol?.label ?? 'unknown protocol'}, '
-        'endpoint ${description['endpoint']}, '
         'mtu ${description['mtu']}, obfuscated ${description['obfuscated']}',
       );
 

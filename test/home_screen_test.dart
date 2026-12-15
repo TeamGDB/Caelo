@@ -1,5 +1,6 @@
 import 'package:caelo/core/tunnel.dart';
 import 'package:caelo/core/tunnel_controller.dart';
+import 'package:caelo/core/tunnel_health.dart';
 import 'package:caelo/core/server_catalog.dart';
 import 'package:caelo/l10n/generated/app_localizations.dart';
 import 'package:caelo/theme/app_theme.dart';
@@ -746,11 +747,101 @@ void main() {
     expect(tester.getTopLeft(surface).dy, before);
   });
 
+  testWidgets(
+    'a live VPN without a reply stays disconnectable, hides stale success, then recovers',
+    (tester) async {
+      controller.dispose();
+      client = FakeTunnelClient()..coversWholeMachine = true;
+      var healthy = false;
+      var traffic = 0;
+      final monitor = TunnelHealth(
+        startDelay: const Duration(seconds: 1),
+        read: () async => {
+          'up': true,
+          'full_ipv4': true,
+          'since_unix': 1,
+          'protocol': 'VLESS',
+          'diagnostics': {
+            'counters': {
+              'outbound_uplink_bytes': traffic,
+              'outbound_downlink_bytes': traffic,
+            },
+          },
+        },
+        request: (ip, stale) async {
+          traffic++;
+          if (healthy) return (stage: 'complete', http: 200, error: null);
+          return (stage: 'tcp', http: null, error: 'timeout');
+        },
+      );
+      controller = TunnelController(
+        client,
+        isConfigured: () async => true,
+        health: monitor,
+      );
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpHome(tester, locale: const Locale('ru'));
+      client.emit(const TunnelStatus(phase: TunnelPhase.connected, pingMs: 20));
+      await tester.pump();
+      await tester.pump();
+      final power = find.byType(PowerButton);
+      final center = tester.getCenter(power);
+      void expectActive() {
+        expect(tester.widget<PowerButton>(power).phase, TunnelPhase.connected);
+        expect(tester.getCenter(power), center);
+        expect(find.text('VPN активен'), findsOneWidget);
+        expect(find.text('Проверка…'), findsNothing);
+        expect(client.calls, isEmpty);
+      }
+
+      expectActive();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(
+        find.textContaining('проверочные адреса не ответили'),
+        findsOneWidget,
+      );
+      expectActive();
+      expect(controller.value.phase, TunnelPhase.connected);
+      expect(client.calls, isEmpty);
+      healthy = true;
+      await tester.pump(const Duration(seconds: 13));
+      await tester.pump();
+      expect(monitor.value, TrafficState.verified);
+      expect(
+        find.textContaining('проверочные адреса не ответили'),
+        findsNothing,
+      );
+      expectActive();
+      controller.foreground = false;
+      await tester.pump();
+      controller.foreground = true;
+      await tester.pump();
+      expect(monitor.value, TrafficState.checking);
+      expectActive();
+      await tester.pump(const Duration(seconds: 2));
+      expect(monitor.value, TrafficState.verified);
+      expectActive();
+      expect(tester.takeException(), isNull);
+      client.emit(const TunnelStatus.disconnected());
+      await tester.pump();
+    },
+  );
+
   testWidgets('places Settings in the upper-right safe area', (tester) async {
     await pumpHome(tester, locale: const Locale('en'));
 
-    final button = find.byType(CaeloIconButton);
+    final button = find.byWidgetPredicate(
+      (w) => w is CaeloIconButton && w.icon == CupertinoIcons.gear_alt,
+    );
+    final mask = find.byKey(const ValueKey('openMasking'));
     expect(button, findsOneWidget);
+    expect(tester.getSize(mask), tester.getSize(button));
+    expect(tester.getTopLeft(mask).dy, tester.getTopRight(button).dy);
+    expect(tester.getTopLeft(mask).dx, 800 - tester.getTopRight(button).dx);
+    expect(find.text('Masking'), findsNothing);
     expect(tester.getTopRight(button).dx, greaterThan(700));
     expect(tester.getTopRight(button).dy, lessThan(100));
   });
@@ -759,7 +850,10 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     try {
       await pumpHome(tester, locale: const Locale('en'));
-      expect(tester.getTopRight(find.byType(CaeloIconButton)).dy, 36);
+      final buttons = find.byType(CaeloIconButton);
+      expect(buttons, findsNWidgets(2));
+      expect(tester.getTopRight(buttons.first).dy, 36);
+      expect(tester.getTopRight(buttons.last).dy, 36);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

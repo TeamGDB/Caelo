@@ -48,6 +48,36 @@ Subscriptions may carry both, in the [Caelo document](docs/subscriptions.md) or 
 plain list of `vless://` links. A node this build cannot run is left out with its reason
 rather than connected some other way.
 
+To test a direct connection, disconnect the VPN and tap the mask or wand in
+the upper left corner, or open
+**Settings → Connection → Masking**. Select a server and run **Test connection**
+with masking off, then on. The default UDP profile for AmneziaWG
+requires junk packets (`Jc > 0`). The TCP profile for VLESS splits the first
+write. Both settings apply on the next connection. Masking starts off and
+leaves the subscription unchanged. [Technical notes](core/README.md#connection-masking).
+
+Enable **Auto-select** to try up to four compatible profiles when connecting.
+**Find a profile** checks the full list for one server until an HTTPS request
+succeeds. The client remembers the working profile locally and tries it first
+next time. **Server profile → Test profile** checks only the chosen profile
+and replaces the saved choice on success. On iOS and Android the app remembers
+Wi-Fi and mobile data choices separately. Turn **Auto-select** off to use
+your manual UDP and TCP settings.
+
+For connections that drop shortly after startup, enable **Extended check**
+under **Auto-select**. A profile must carry four successful HTTPS requests
+through one tunnel with five seconds between replies and new requests.
+For VLESS the final step also opens two fresh TLS streams in parallel.
+XHTTP uses a new Xray instance for these streams to test a fresh connection.
+This option is off by default.
+
+After a successful profile test, start the VPN from the home screen.
+For one minute, the first connection to that manually selected server can
+reuse the test if the network, configuration and profile are unchanged.
+The system VPN still checks its own connection. On iPhone, select an XHTTP
+server with a single configuration and press **Connect** with profile
+auto-selection enabled to test the first profile in the VPN extension.
+
 ## Platforms
 
 | Platform | Tunnel | Covers |

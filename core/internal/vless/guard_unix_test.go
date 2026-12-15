@@ -4,14 +4,42 @@ package vless
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"net/netip"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/TeamGDB/Caelo/core/internal/protocol"
 	"golang.org/x/sys/unix"
 )
+
+func newIPv6Guard(fd, prefix int) (packetGuard, error) {
+	return newPacketGuard(fd, prefix, netip.AddrPort{}, false)
+}
+
+func TestGuardCountsPeerAndTransportWithoutCollectingAddresses(t *testing.T) {
+	g := fdGuard{peer: netip.MustParseAddrPort("192.0.2.1:443")}
+	packet := make([]byte, 40)
+	packet[0] = 0x45
+	packet[9] = 6
+	packet[33] = 2
+	copy(packet[16:20], []byte{192, 0, 2, 1})
+	binary.BigEndian.PutUint16(packet[22:24], 443)
+	g.countIPv4(packet)
+	packet[9] = 17
+	packet[19] = 3
+	g.countIPv4(packet)
+	for i := range 24 {
+		g.countIPv4(packet[:i])
+	}
+	s := g.Diagnostics().Counters
+	if s["guard_peer_packets"] != 1 || s["guard_tcp_starts"] != 1 || s["guard_udp_packets"] != 1 {
+		t.Fatal(s)
+	}
+}
 
 func socketFiles(t *testing.T) (*os.File, *os.File) {
 	t.Helper()
@@ -40,6 +68,96 @@ func readPacketTest(t *testing.T, f *os.File) []byte {
 		t.Fatal(err)
 	}
 	return b[:n]
+}
+
+func TestStartupHoldsDeviceTrafficUntilVerified(t *testing.T) {
+	host, tun := socketFiles(t)
+	g, err := newPacketGuard(int(tun.Fd()), 4, netip.AddrPort{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	frame := []byte{0, 0, 0, 2, 0x45, 1, 2, 3}
+	if err := writePacket(host, frame); err != nil {
+		t.Fatal(err)
+	}
+	live := &guardedTunnel{instance: &instance{}, guard: g, deferredIPv6: true}
+	if live.VerifyStartup(time.Second, func(context.Context, protocol.ProxyDial) bool { return false }) {
+		t.Fatal("failed proof opened the tunnel")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if g.Diagnostics().Counters["guard_host_read_packets"] != 0 {
+		t.Fatal("user traffic competed with the check")
+	}
+	if !live.VerifyStartup(time.Second, func(context.Context, protocol.ProxyDial) bool { return true }) {
+		t.Fatal("successful proof failed")
+	}
+	fd, err := unix.Dup(g.FD())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := os.NewFile(uintptr(fd), "verified-engine")
+	defer engine.Close()
+	if !bytes.Equal(readPacketTest(t, engine), frame) {
+		t.Fatal("device frame lost")
+	}
+}
+
+func TestStartupCloseCancelsLiveProof(t *testing.T) {
+	_, tun := socketFiles(t)
+	g, err := newPacketGuard(int(tun.Fd()), 4, netip.AddrPort{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	live := &guardedTunnel{instance: &instance{}, guard: g, deferredIPv6: true}
+	start := time.Now()
+	ok := live.VerifyStartup(3*time.Second, func(ctx context.Context, _ protocol.ProxyDial) bool {
+		g.Close()
+		<-ctx.Done()
+		return true
+	})
+	if ok || time.Since(start) > time.Second {
+		t.Fatal("late success after cancellation")
+	}
+}
+
+func TestDeferredIPv6OnlyOnDemandAndCancelledWithTunnel(t *testing.T) {
+	host, tun := socketFiles(t)
+	g, err := newIPv6Guard(int(tun.Fd()), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	g.checkIPv6OnDemand(func(ctx context.Context) bool {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+		return true
+	})
+	if err := writePacket(host, []byte{0x45, 1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+		t.Fatal("IPv4 triggered IPv6 verification")
+	case <-time.After(25 * time.Millisecond):
+	}
+	if err := writePacket(host, ipv6Packet(6, make([]byte, 20))); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("no IPv6 verification")
+	}
+	g.Close()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("disconnect did not cancel verification")
+	}
 }
 
 func TestIPv6GuardPreservesPacketsAndCloses(t *testing.T) {
@@ -95,6 +213,19 @@ func TestIPv6GuardPreservesPacketsAndCloses(t *testing.T) {
 			writePacket(host, v4)
 			if got := readPacketTest(t, engine); !bytes.Equal(got, v4) {
 				t.Fatal("IPv6 reached Xray")
+			}
+			// A packet arrived before the startup proof. Once the live
+			// proxy proves IPv6, the next packet must go through Xray.
+			g.checkIPv6OnDemand(func(context.Context) bool { return true })
+			deadline := time.Now().Add(time.Second)
+			for !g.(*fdGuard).ipv6Allowed.Load() && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			if err := writePacket(host, v6); err != nil {
+				t.Fatal(err)
+			}
+			if got := readPacketTest(t, engine); !bytes.Equal(got, v6) {
+				t.Fatal("verified IPv6 packet changed")
 			}
 			done := make(chan struct{})
 			go func() { g.Close(); g.Close(); close(done) }()

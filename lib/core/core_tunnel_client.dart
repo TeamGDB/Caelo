@@ -45,7 +45,7 @@ class CoreTunnelClient implements TunnelClient {
     _emit(const TunnelStatus(phase: TunnelPhase.connecting));
 
     try {
-      final configText = await ConfigStore.read();
+      final configText = await ConfigStore.readForConnection();
       if (configText == null) {
         // Nothing to connect to is not a failure of the tunnel. Saying
         // "could not connect" would send someone hunting for a network problem

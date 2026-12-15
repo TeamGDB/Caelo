@@ -1,4 +1,4 @@
-// Package probe brings up a single tunnel and makes one request through it.
+// Package probe checks whether a single tunnel carries application traffic.
 //
 // It runs entirely in userspace on a gVisor netstack: no privileges, no
 // interface on the host, and nothing outside the calling process routed through
@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 
@@ -42,7 +43,8 @@ type Result struct {
 	// For a server that relays to an exit elsewhere it is the whole way, not
 	// the first hop. ElapsedMs stays the whole first request, establishment
 	// included, and remains the availability metric used by callers.
-	LatencyMs *int64 `json:"latency_ms,omitempty"`
+	LatencyMs       *int64 `json:"latency_ms,omitempty"`
+	StabilityChecks int    `json:"stability_checks,omitempty"`
 
 	// Protocol is set for nodes of a registered protocol ("vless"). Absent
 	// means AmneziaWG, as every result before there was a choice.
@@ -51,6 +53,12 @@ type Result struct {
 
 // Options configure a single probe run.
 type Options struct {
+	// Keep diagnostic HTTP requests on the selected target.
+	NoRedirect bool
+	// AWGBind lets the diagnostic client compare transports to the same peer.
+	// The app always uses the platform's bind. One fresh bind per probe.
+	AWGBind conn.Bind
+
 	// URL is fetched through the tunnel. Its response body is what tells you
 	// whether traffic really left through the endpoint.
 	URL string
@@ -62,6 +70,10 @@ type Options struct {
 
 	// MeasureLatency reports LatencyMs.
 	MeasureLatency bool
+
+	// OnHandshake is optional evidence for a diagnostic probe when HTTP
+	// fails later. It runs once at the end if this peer really answered.
+	OnHandshake func(time.Duration)
 
 	// LatencyTarget is where the round trip out of the exit is timed to, as
 	// host:port with an address for a host, so no lookup is timed with it.
@@ -80,6 +92,13 @@ const exitDialTimeout = 3 * time.Second
 
 // Run parses configText, brings the tunnel up, and fetches opts.URL through it.
 func Run(configText string, opts Options) (*Result, error) {
+	return run(context.Background(), configText, opts, nil)
+}
+
+func run(parent context.Context, configText string, opts Options, check *stabilityCheck) (*Result, error) {
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	if opts.URL == "" {
 		opts.URL = "https://ifconfig.me/ip"
 	}
@@ -93,7 +112,10 @@ func Run(configText string, opts Options) (*Result, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading configuration: %w", err)
 		}
-		return runRegistered(node, opts)
+		if opts.AWGBind != nil || opts.OnHandshake != nil {
+			return nil, errors.New("AWG probe options require an AmneziaWG destination")
+		}
+		return runRegistered(parent, node, opts, check)
 	}
 
 	cfg, err := awg.Parse(configText)
@@ -118,8 +140,19 @@ func Run(configText string, opts Options) (*Result, error) {
 	diag.SetVerbose(opts.Verbose)
 
 	clock := newHandshakeClock()
+	if opts.OnHandshake != nil {
+		defer func() {
+			if rtt, ok := clock.roundTrip(); ok {
+				opts.OnHandshake(rtt)
+			}
+		}()
+	}
 	meter := rtt.New()
-	dev := device.NewDevice(rtt.Wrap(tunnel, meter), conn.NewDefaultBind(), clock.logger(diag.DeviceLogger()))
+	bind := opts.AWGBind
+	if bind == nil {
+		bind = conn.NewDefaultBind()
+	}
+	dev := device.NewDevice(rtt.Wrap(tunnel, meter), cfg.WrapBind(bind), clock.logger(diag.DeviceLogger()))
 	defer dev.Close()
 
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
@@ -129,45 +162,18 @@ func Run(configText string, opts Options) (*Result, error) {
 		return nil, fmt.Errorf("bringing device up: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), opts.Timeout)
-	defer cancel()
-
-	client := &http.Client{Transport: &http.Transport{DialContext: tnet.DialContext}}
-
-	status, body, elapsed, err := fetch(ctx, client, opts.URL)
-	if err != nil {
-		return nil, err
+	target := opts.LatencyTarget
+	if target == "" {
+		target = DefaultLatencyTarget
 	}
-
-	var latencyMs *int64
-	if opts.MeasureLatency {
-		target := opts.LatencyTarget
-		if target == "" {
-			target = DefaultLatencyTarget
-		}
-		latencyMs, err = measureLatency(ctx, latencySources{
-			exit:      func(ctx context.Context) (time.Duration, bool) { return timeExit(ctx, tnet, meter, target) },
-			handshake: clock.roundTrip,
-			request: func(ctx context.Context) (time.Duration, error) {
-				_, _, latency, err := fetch(ctx, client, opts.URL)
-				return latency, err
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	return &Result{
+	return runHTTP(parent, opts, check, &http.Transport{DialContext: tnet.DialContext}, Result{
 		Endpoint:   cfg.Peer.Endpoint,
 		MTU:        cfg.MTU,
 		Obfuscated: len(cfg.Obfuscation) > 0,
-		Status:     status,
-		Body:       body,
-		Elapsed:    elapsed,
-		ElapsedMs:  elapsed.Milliseconds(),
-		LatencyMs:  latencyMs,
-	}, nil
+	}, latencySources{
+		exit:      func(ctx context.Context) (time.Duration, bool) { return timeExit(ctx, tnet, meter, target) },
+		handshake: clock.roundTrip,
+	})
 }
 
 // runRegistered probes a node of a registered protocol: the same request,
@@ -178,7 +184,7 @@ func Run(configText string, opts Options) (*Result, error) {
 // connection through it proves nothing until bytes come back, so the one
 // figure that is a round trip out of the exit and back is a request on a
 // connection that already exists.
-func runRegistered(node protocol.Config, opts Options) (*Result, error) {
+func runRegistered(parent context.Context, node protocol.Config, opts Options, check *stabilityCheck) (*Result, error) {
 	diag.SetVerbose(opts.Verbose)
 	description := node.Describe()
 
@@ -188,43 +194,74 @@ func runRegistered(node protocol.Config, opts Options) (*Result, error) {
 	}
 	defer dialer.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), opts.Timeout)
-	defer cancel()
-
 	transport := &http.Transport{DialContext: dialer.DialContext}
+	if check != nil {
+		// A proxy stream is the connection under test. An automatic HTTP
+		// redial could hide a stream that dies after its first reply.
+		keepOneStream(transport)
+		if target, err := url.Parse(opts.URL); err == nil && target.Scheme == "https" && description.Protocol == "vless" {
+			local := *check
+			local.fresh = func(ctx context.Context) error {
+				if strings.HasSuffix(description.Variant, "-xhttp") {
+					return coldXHTTPStreams(ctx, node, target, nil)
+				}
+				return freshStreams(ctx, dialer.DialContext, target, nil)
+			}
+			check = &local
+		}
+	}
+	return runHTTP(parent, opts, check, transport, Result{
+		Endpoint: description.Endpoint,
+		MTU:      description.MTU,
+		Protocol: description.Protocol,
+	}, latencySources{
+		exit:      func(context.Context) (time.Duration, bool) { return 0, false },
+		handshake: func() (time.Duration, bool) { return 0, false },
+	})
+}
+
+// Keep the device, socket and HTTP connection pool alive until the last
+// requested check. A failed series never produces a usable Result.
+func runHTTP(parent context.Context, opts Options, check *stabilityCheck, transport *http.Transport, result Result, sources latencySources) (*Result, error) {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport}
+	if opts.AWGBind != nil || opts.NoRedirect || check != nil {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
 
+	ctx, cancel := context.WithTimeout(parent, opts.Timeout)
+	defer cancel()
 	status, body, elapsed, err := fetch(ctx, client, opts.URL)
 	if err != nil {
 		return nil, err
 	}
-
-	var latencyMs *int64
+	result.Status, result.Body = status, body
+	result.Elapsed, result.ElapsedMs = elapsed, elapsed.Milliseconds()
+	sources.request = func(ctx context.Context) (time.Duration, error) {
+		_, _, latency, err := fetch(ctx, client, opts.URL)
+		return latency, err
+	}
+	if check != nil {
+		// The cold timeout stays short. Only a proven candidate gets the
+		// additional time for warm requests, each with its own deadline.
+		warm, err := check.confirm(parent, client, opts, status, body)
+		if err != nil {
+			return nil, err
+		}
+		result.StabilityChecks = stabilityRequests
+		sources.request = func(context.Context) (time.Duration, error) { return warm, nil }
+		ctx = parent
+	}
 	if opts.MeasureLatency {
-		latencyMs, err = measureLatency(ctx, latencySources{
-			exit:      func(context.Context) (time.Duration, bool) { return 0, false },
-			handshake: func() (time.Duration, bool) { return 0, false },
-			request: func(ctx context.Context) (time.Duration, error) {
-				_, _, latency, err := fetch(ctx, client, opts.URL)
-				return latency, err
-			},
-		})
+		result.LatencyMs, err = measureLatency(ctx, sources)
 		if err != nil {
 			return nil, err
 		}
 	}
-
-	return &Result{
-		Endpoint:  description.Endpoint,
-		MTU:       description.MTU,
-		Status:    status,
-		Body:      body,
-		Elapsed:   elapsed,
-		ElapsedMs: elapsed.Milliseconds(),
-		LatencyMs: latencyMs,
-		Protocol:  description.Protocol,
-	}, nil
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 // latencySources are the ways to time the round trip, best first.

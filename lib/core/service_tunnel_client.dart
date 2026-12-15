@@ -68,10 +68,9 @@ class ServiceTunnelClient implements TunnelClient {
   Timer? _reachabilityTimer;
   int _misses = 0;
 
-  /// The machine's own traffic goes through this tunnel, so an ordinary
-  /// request is the test that matters: a server can accept the handshake and
-  /// forward nothing, and spidernet revokes a removed server's peers at once
-  /// (#121). Two misses in a row, twenty seconds apart, is a lost connection.
+  /// A server can complete a handshake without forwarding traffic. A provider
+  /// may also revoke a removed node's keys immediately (#121). Two missed
+  /// requests twenty seconds apart indicate a lost connection.
   void _watchReachability(bool on) {
     _reachabilityTimer?.cancel();
     _reachabilityTimer = null;
@@ -139,7 +138,7 @@ class ServiceTunnelClient implements TunnelClient {
       // report "nothing to connect to" on a machine that has plenty.
       await ServiceClient.ensureCompatible();
 
-      final configText = await ConfigStore.read();
+      final configText = await ConfigStore.readForConnection();
       if (configText == null) {
         // Nothing to connect to is not a failure of the tunnel. Saying "could
         // not connect" would send someone hunting for a network problem that

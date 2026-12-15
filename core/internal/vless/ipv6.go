@@ -29,6 +29,12 @@ var ipv6Targets = []ipv6Target{
 func (c *config) Prepare(ctx context.Context) (protocol.Config, error) {
 	if runtime.GOOS == "ios" {
 		debug.SetMemoryLimit(iosMemoryLimit)
+		// Apple captures both families even before we know the exit's
+		// capabilities. Let the live tunnel check IPv6 on demand instead
+		// of starting and discarding a second proxy before the first GET.
+		if c.link.maskID != "" {
+			return c, ctx.Err()
+		}
 	}
 	return c.prepareIPv6(ctx, ipv6Targets, nil, options{address: c.address})
 }

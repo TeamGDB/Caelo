@@ -3,11 +3,14 @@ import 'package:flutter/foundation.dart';
 
 import '../core/tunnel.dart';
 import '../core/tunnel_controller.dart';
+import '../core/tunnel_health.dart';
 import '../core/server_catalog.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../theme/palette.dart';
 import 'settings_screen.dart';
+import 'traffic_labels.dart';
+import 'masking_screen.dart';
 import 'server_picker_sheet.dart';
 import 'widgets/caelo_surface.dart';
 import 'widgets/power_button.dart';
@@ -18,6 +21,15 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final health = TunnelScope.of(context).health;
+    if (health == null) return _content(context, TrafficState.idle);
+    return ValueListenableBuilder<TrafficState>(
+      valueListenable: health,
+      builder: (context, state, _) => _content(context, state),
+    );
+  }
+
+  Widget _content(BuildContext context, TrafficState traffic) {
     final palette = CaeloColors.of(context);
     final controller = TunnelScope.of(context);
     final status = controller.value;
@@ -26,7 +38,10 @@ class HomeScreen extends StatelessWidget {
     final buttonLabel = switch (status.phase) {
       TunnelPhase.disconnected => l10n.connect,
       TunnelPhase.connecting => l10n.statusConnecting,
-      TunnelPhase.connected => l10n.statusConnected,
+      // The button describes the system VPN. A foreground reachability
+      // check can change the note below it without suggesting a restart.
+      TunnelPhase.connected =>
+        controller.health == null ? l10n.statusConnected : l10n.vpnActive,
       TunnelPhase.disconnecting => l10n.statusDisconnecting,
       TunnelPhase.failed =>
         status.failure == TunnelFailure.packetTransportStopped
@@ -52,6 +67,8 @@ class HomeScreen extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (status.phase == TunnelPhase.connected)
+                          const Spacer(),
                         PowerButton(
                           phase: status.phase,
                           label: buttonLabel,
@@ -69,6 +86,26 @@ class HomeScreen extends StatelessWidget {
                               ? l10n.disconnect
                               : l10n.connect,
                         ),
+                        if (status.phase == TunnelPhase.connected)
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: traffic.warning
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: CaeloSpace.md,
+                                      ),
+                                      child: Text(
+                                        traffic.detail(l10n),
+                                        textAlign: TextAlign.center,
+                                        style: CaeloTheme.caption(
+                                          palette,
+                                        ).copyWith(color: palette.danger),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
                         // Only when there is something to say beyond "it did
                         // not work". Pressing the button again is the obvious
                         // move and the right one for most failures; these are
@@ -122,7 +159,8 @@ class HomeScreen extends StatelessWidget {
                       status.phase == TunnelPhase.disconnecting,
                   // Live while connected (#156), the probe's figure until the
                   // tunnel has one.
-                  selectedLatencyMs: status.phase == TunnelPhase.connected
+                  selectedLatencyMs:
+                      status.phase == TunnelPhase.connected && !traffic.warning
                       ? livePing ?? status.pingMs
                       : null,
                   limitedScope:
@@ -138,6 +176,13 @@ class HomeScreen extends StatelessWidget {
               child: SafeArea(
                 child: Stack(
                   children: [
+                    Positioned(
+                      top: defaultTargetPlatform == TargetPlatform.macOS
+                          ? 36
+                          : CaeloSpace.control,
+                      left: CaeloSpace.control,
+                      child: const MaskingButton(),
+                    ),
                     Positioned(
                       top: defaultTargetPlatform == TargetPlatform.macOS
                           ? 36
@@ -172,6 +217,7 @@ String? _explain(
   TunnelFailure.noServers => l10n.noServers,
   TunnelFailure.noServerReachable => l10n.noServerReachable,
   TunnelFailure.chosenServerUnreachable => l10n.chosenServerUnreachable,
+  TunnelFailure.startupUnconfirmed => l10n.startupUnconfirmed,
   TunnelFailure.subscriptionGone => l10n.subscriptionGone,
   TunnelFailure.connectionLost => l10n.connectionLost,
   TunnelFailure.chosenServerRemoved => l10n.chosenServerRemoved(

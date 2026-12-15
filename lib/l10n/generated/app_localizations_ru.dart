@@ -219,6 +219,224 @@ class AppLocalizationsRu extends AppLocalizations {
   String get appearance => 'Оформление';
 
   @override
+  String get masking => 'Маскировка';
+
+  @override
+  String get maskGroup => 'Подключение';
+
+  @override
+  String get maskEnabled => 'Включено';
+
+  @override
+  String get maskDisabled => 'Выключено';
+
+  @override
+  String get maskServerProfile => 'Профиль сервера';
+
+  @override
+  String get maskSelectProfile => 'Выбрать вручную';
+
+  @override
+  String get maskTestProfile => 'Проверить профиль';
+
+  @override
+  String get maskTestOnlyNote =>
+      'Проверим только выбранный профиль. Если он сработает, Caelo запомнит его для этого сервера.';
+
+  @override
+  String get maskTestOnlyFailed =>
+      'Профиль не прошёл проверку. Сохранённые настройки не изменились.';
+
+  @override
+  String get maskRevert => 'Вернуть сохранённый профиль';
+
+  @override
+  String get maskNetworkChanged => 'Сеть изменилась. Повторите проверку.';
+
+  @override
+  String get maskNetworkMobile => 'Мобильный интернет';
+
+  @override
+  String get maskNetworkOffline => 'Нет подключения к сети';
+
+  @override
+  String get maskAuto => 'Автоподбор';
+
+  @override
+  String get maskStability => 'Длительная проверка';
+
+  @override
+  String get maskStabilityNote =>
+      'Проверим 4 ответа HTTPS с паузами по 5 с. Для VLESS откроем два потока одновременно. Для XHTTP при этом заново подключимся к серверу.';
+
+  @override
+  String get maskStabilitySearch =>
+      'Если связь оборвётся, Caelo перейдёт к следующему профилю. Поиск может занять несколько минут.';
+
+  @override
+  String maskStabilityProgress(int count, int total) {
+    return 'Получено ответов: $count из $total';
+  }
+
+  @override
+  String get maskStable => 'Пробные запросы · 4 из 4';
+
+  @override
+  String get maskAutoNote =>
+      'При подключении Caelo начинает с последнего рабочего профиля. Вы можете выбрать другой и проверить его вручную.';
+
+  @override
+  String get maskPriority => 'Стартовые профили';
+
+  @override
+  String get maskFind => 'Подобрать профиль';
+
+  @override
+  String get maskFinding => 'Подбираем профиль…';
+
+  @override
+  String maskSearching(int current, int total) {
+    return '$current из $total';
+  }
+
+  @override
+  String get maskStop => 'Остановить';
+
+  @override
+  String get maskStopping => 'Завершаем попытку…';
+
+  @override
+  String get maskFound => 'Профиль сохранён для этого сервера';
+
+  @override
+  String get maskNotFound =>
+      'Ни один профиль не прошёл проверку. Проверьте сеть и повторите поиск.';
+
+  @override
+  String get maskUnsupported =>
+      'Нет совместимых профилей для этой конфигурации.';
+
+  @override
+  String get maskSearchNote =>
+      'Проверим совместимые варианты по очереди до первого успешного HTTPS-запроса. Поиск может занять несколько минут.';
+
+  @override
+  String get maskInUse => 'Текущий профиль';
+
+  @override
+  String get maskOn => 'Включена';
+
+  @override
+  String get maskOff => 'Выключена';
+
+  @override
+  String get maskIntro =>
+      'Меняет начало прямого соединения с VPN-сервером. Выбранные профили применяются при следующем подключении.';
+
+  @override
+  String get maskProfiles => 'Профили';
+
+  @override
+  String get maskNone => 'Без маскировки';
+
+  @override
+  String get maskSearch => 'Название или код профиля';
+
+  @override
+  String get maskNoMatches => 'Нет подходящих профилей';
+
+  @override
+  String get maskReset => 'Вернуть начальные профили';
+
+  @override
+  String get maskProbe => 'Проверка сервера';
+
+  @override
+  String get maskProbeNote =>
+      'Проверка выполняет HTTPS-запрос через выбранный узел. Системные маршруты не меняются.';
+
+  @override
+  String get maskTest => 'Проверить';
+
+  @override
+  String get maskTesting => 'Проверяем соединение…';
+
+  @override
+  String get maskOK => 'Пробный запрос прошёл';
+
+  @override
+  String get maskFailed =>
+      'Сервер не ответил или профиль несовместим. Попробуйте другой вариант.';
+
+  @override
+  String get maskConnected =>
+      'Для проверки отключите VPN. Изменения настроек применятся при следующем подключении.';
+
+  @override
+  String get maskUse => 'Выбрать для подключения';
+
+  @override
+  String get maskSaveError => 'Не удалось сохранить выбор.';
+
+  @override
+  String get maskLoadError => 'Не удалось загрузить профили.';
+
+  @override
+  String get maskTestNode => 'Сервер для проверки';
+
+  @override
+  String get maskUdpTitle => 'UDP · AWG и HTTP/3';
+
+  @override
+  String get maskUdpNote =>
+      'В AmneziaWG профиль действует и при обновлении ключей. Для VLESS через HTTP/3 доступны совместимые варианты начала обмена.';
+
+  @override
+  String get maskTcpNote =>
+      'Для VLESS поверх TCP. Профили с записями TLS доступны только при TLS. Для HTTP/3 выберите UDP.';
+
+  @override
+  String maskOnResume(int seconds) {
+    return 'После паузы $seconds с';
+  }
+
+  @override
+  String maskInterval(int seconds) {
+    return 'При обмене раз в $seconds с';
+  }
+
+  @override
+  String maskWrites(int count) {
+    return 'Записей TCP — $count';
+  }
+
+  @override
+  String maskPadding(int size) {
+    return 'Дополнение 1–$size Б';
+  }
+
+  @override
+  String get maskBefore => 'До рукопожатия';
+
+  @override
+  String get maskAfter => 'После рукопожатия';
+
+  @override
+  String get maskByte => 'Б';
+
+  @override
+  String get maskMs => 'мс';
+
+  @override
+  String get maskFallback => 'Выберите профиль ещё раз';
+
+  @override
+  String get maskCurrent => 'Сервер выбран. Запустите VPN на главном экране.';
+
+  @override
+  String get maskDefault => 'Основной';
+
+  @override
   String get diagnostics => 'Диагностика';
 
   @override
@@ -229,7 +447,74 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get diagnosticLogNote =>
-      'По умолчанию выключено. Пока включено, события подключения хранятся на этом устройстве, чтобы проблему можно было показать. Ключи не записываются, адреса серверов — да.';
+      'По умолчанию выключено. Журнал хранится на устройстве. В выгрузке видны названия серверов, профили, тип сети и счётчики трафика. Ключи, адреса и ссылки скрыты.';
+
+  @override
+  String get trafficChecking => 'Проверка…';
+
+  @override
+  String get vpnActive => 'VPN активен';
+
+  @override
+  String get trafficVerified => 'Интернет через VPN проверен';
+
+  @override
+  String get trafficNoReply =>
+      'VPN активен, но проверочные адреса не ответили.';
+
+  @override
+  String get trafficNotVerified =>
+      'VPN активен. Прохождение трафика через туннель не подтверждено.';
+
+  @override
+  String get trafficDnsIssue =>
+      'По IP ответ есть, но DNS не смог найти адрес по имени.';
+
+  @override
+  String get trafficPartial =>
+      'Активны отдельные маршруты. Проверка интернета пропущена.';
+
+  @override
+  String get trafficTest => 'Проверить интернет';
+
+  @override
+  String get trafficLast => 'Последняя проверка';
+
+  @override
+  String get trafficDeviceFailed =>
+      'Запрос из Xray прошёл. Запросы телефона через системный VPN не прошли.';
+
+  @override
+  String get trafficBothFailed =>
+      'Запросы с телефона и из Xray не прошли. Соединение с выходом VPN не подтверждено.';
+
+  @override
+  String get trafficEngineStalled =>
+      'Пакеты поступают в Xray. Счётчик отправки на сервер не вырос.';
+
+  @override
+  String get trafficOutboundOnly =>
+      'VPN отправил данные, но за время проверки ничего не получил.';
+
+  @override
+  String get trafficNoPackets =>
+      'Контрольные запросы не прошли. Счётчик отправки VPN не вырос.';
+
+  @override
+  String get trafficOnlyIP =>
+      'Основная проверка не прошла. Резервный адрес ответил.';
+
+  @override
+  String get trafficHttpsFailure =>
+      'В туннеле есть обмен данными, но обе проверки HTTPS завершились ошибкой.';
+
+  @override
+  String get logShareError =>
+      'Не удалось выгрузить журнал. Попробуйте скопировать его.';
+
+  @override
+  String get logIntro =>
+      'События приложения, ядра и туннеля. Время указано в UTC.';
 
   @override
   String get viewLog => 'Посмотреть журнал';
@@ -326,6 +611,10 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get chosenServerUnreachable =>
       'Этот сервер не отвечает. Выберите другой или «Автоматически».';
+
+  @override
+  String get startupUnconfirmed =>
+      'При запуске VPN не удалось получить ответ через сервер. Попробуйте другой профиль или сервер.';
 
   @override
   String get forgetAccountTitle => 'Отключить аккаунт?';

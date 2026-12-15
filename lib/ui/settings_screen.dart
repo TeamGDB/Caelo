@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../theme/palette.dart';
 import 'config_screen.dart';
 import 'log_screen.dart';
+import 'masking_screen.dart';
 import 'widgets/caelo_surface.dart';
 
 /// Resolved once. The core's version cannot change while the app is running,
@@ -358,6 +359,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                         labelColour: palette.danger,
                         onTap: () => _confirmForget(context, accessScope),
                       ),
+                  ],
+                ),
+                _Section(
+                  header: l10n.maskGroup,
+                  children: [
+                    ValueListenableBuilder<int>(
+                      valueListenable: SettingsStore.maskingChanges,
+                      builder: (context, _, _) => _Row(
+                        label: l10n.masking,
+                        value: SettingsStore.currentMasking.enabled
+                            ? l10n.maskOn
+                            : l10n.maskOff,
+                        onTap: () => MaskingScreen.open(context),
+                      ),
+                    ),
                   ],
                 ),
                 _Section(

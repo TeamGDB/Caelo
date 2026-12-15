@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 )
 
 // EndpointType is what a Caelo node calls itself inside a sing-box document.
@@ -258,10 +260,24 @@ func joinHostPort(host string, port int) string {
 // here on. A caller that had to pick would eventually pick differently in one
 // place, and the difference would show up as one of the two working.
 func Parse(text string) (*Config, error) {
-	if LooksLikeJSON(text) {
-		return ParseEndpoint([]byte(text))
+	legacy := strings.HasPrefix(text, zapret2.LegacyPrefix)
+	text, selection, err := zapret2.Unwrap(text)
+	if err != nil {
+		return nil, err
 	}
-	return ParseConfig(text)
+	var cfg *Config
+	if LooksLikeJSON(text) {
+		cfg, err = ParseEndpoint([]byte(text))
+	} else {
+		cfg, err = ParseConfig(text)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = cfg.configureStartup(selection, legacy); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 // LooksLikeJSON reports whether text is a configuration in the subscription's

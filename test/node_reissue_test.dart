@@ -18,7 +18,7 @@ void main() {
       final asked = <String>[];
 
       final chosen = await NodeChooser.choose(
-        among: [node('Amber', 0), node('Mett', 1)],
+        among: [node('Amber', 0), node('ExampleNode', 1)],
         probe: (endpoint, {url = '', timeout = Duration.zero}) async {
           if (endpoint.contains('Amber')) throw Exception('не отвечает');
           return {'elapsed_ms': 42};
@@ -29,7 +29,7 @@ void main() {
         },
       );
 
-      expect(chosen.node.tag, 'Mett');
+      expect(chosen.node.tag, 'ExampleNode');
       // Дать серверу время на запрос, который намеренно не ожидается.
       await Future<void>.delayed(Duration.zero);
       expect(asked, ['Amber']);
@@ -40,7 +40,7 @@ void main() {
 
       await expectLater(
         NodeChooser.choose(
-          among: [node('Amber', 0), node('Mett', 1)],
+          among: [node('Amber', 0), node('ExampleNode', 1)],
           probe: (endpoint, {url = '', timeout = Duration.zero}) async =>
               throw Exception('не отвечает'),
           reissue: (node) async {
@@ -61,7 +61,7 @@ void main() {
       final asked = <String>[];
 
       await NodeChooser.choose(
-        among: [node('Amber', 0), node('Mett', 1)],
+        among: [node('Amber', 0), node('ExampleNode', 1)],
         probe: (endpoint, {url = '', timeout = Duration.zero}) async => {
           'elapsed_ms': 10,
         },
