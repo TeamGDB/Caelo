@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TeamGDB/Caelo/core/internal/awg"
 	"github.com/TeamGDB/Caelo/core/internal/awgtest"
 	"github.com/TeamGDB/Caelo/core/internal/zapret2"
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
@@ -15,6 +16,37 @@ type observedBind struct {
 	conn.Bind
 	covers     atomic.Int64
 	signatures atomic.Int64
+}
+
+// Exercise the Android socket wrapper with a real local peer. An unprotected
+// desktop probe would miss failures between the wrapper and the startup plan.
+func TestProtectedSocketProfiles(t *testing.T) {
+	previous := awg.ProtectSocket
+	t.Cleanup(func() { awg.ProtectSocket = previous })
+	var sockets atomic.Int32
+	awg.ProtectSocket = func(fd int) bool {
+		sockets.Add(1)
+		return fd >= 0
+	}
+	for _, profile := range []string{
+		"pktmod-64", "pktmod-128", "pktmod-255", "dtls-ttl", "quic-ttl", "dtls-hops", "quic-hops",
+	} {
+		t.Run(profile, func(t *testing.T) {
+			server := awgtest.Start(t, awgtest.Options{Obfuscation: awgtest.Obfuscation})
+			before := sockets.Load()
+			config := zapret2.Selection{UDP: profile}.Wrap(server.ClientConfig)
+			result, err := run(t.Context(), config, Options{
+				URL: server.URL, Timeout: 3 * time.Second,
+			}, &stabilityCheck{interval: 15 * time.Millisecond})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sockets.Load() == before || result.StabilityChecks != stabilityRequests ||
+				server.Requests() != stabilityRequests {
+				t.Fatal("expected all stability requests over a protected socket")
+			}
+		})
+	}
 }
 
 func (b *observedBind) Send(bufs [][]byte, ep conn.Endpoint) error {

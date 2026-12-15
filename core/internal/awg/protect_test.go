@@ -39,3 +39,23 @@ func TestProtectEveryOpenBeforeHandshake(t *testing.T) {
 		t.Fatal("unprotected IPv6 bind not closed")
 	}
 }
+
+func TestProtectedBindRetainsSocketAccess(t *testing.T) {
+	raw := &testSockets{}
+	wrapped := &protectedBind{Bind: raw, protect: func(int) bool { return true }}
+	var bind conn.Bind = wrapped
+	if _, _, err := bind.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	defer bind.Close()
+	sockets, ok := bind.(conn.PeekLookAtSocketFd)
+	if !ok {
+		t.Fatal("protected bind hid the socket descriptors from the startup profile")
+	}
+	if fd, err := sockets.PeekLookAtSocketFd4(); err != nil || fd != 11 {
+		t.Fatalf("IPv4 descriptor %d, error %v", fd, err)
+	}
+	if fd, err := sockets.PeekLookAtSocketFd6(); err != nil || fd != 12 {
+		t.Fatalf("IPv6 descriptor %d, error %v", fd, err)
+	}
+}
