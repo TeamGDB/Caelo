@@ -14,6 +14,7 @@
   "splitScope": "Matches IP addresses. A network may include other sites that share those addresses. VPN DNS stays in the tunnel.",
   "splitLists": "Destination lists",
   "splitLink": "Add a link",
+  "splitLinkHint": "Paste a direct HTTPS link to a JSON or text list. Caelo saves the link only when you add the list.",
   "splitReplaceFile": "Replace from file",
   "splitReplace": "Replace list",
   "splitCheckIP": "Find an IP in this list",

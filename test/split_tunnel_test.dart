@@ -267,6 +267,31 @@ void main() {
       await refresh;
       expect((await SplitStore().load()).sources, isEmpty);
     });
+
+    test('deleting the last link leaves no URL or history on disk', () async {
+      final requests = <Uri>[];
+      final store = SplitStore(
+        importer: _Importer((url) async {
+          requests.add(url);
+          return _sample();
+        }),
+      );
+      final source = _sample(old: true);
+      await store.add(source);
+      await store.edit((s) => s.copy(enabled: true));
+      final reopened = SplitStore(importer: store.importer);
+      final saved = (await reopened.load()).sources.single;
+      expect(saved.url, source.url);
+      await reopened.replace(saved, null);
+      final file = await AppStorage.file('split-tunnel.json');
+      expect(await file.readAsString(), isNot(contains(source.url!.host)));
+      expect(dir.listSync(), hasLength(1));
+      final empty = SplitStore(importer: store.importer);
+      await empty.refreshDue();
+      expect(empty.value!.sources, isEmpty);
+      expect(empty.value!.enabled, isFalse);
+      expect(requests, isEmpty);
+    });
   });
 
   test('list links keep their path, filters and signed query parameters', () {
@@ -327,6 +352,64 @@ void main() {
     expect(find.textContaining('Не удалось прочитать'), findsNothing);
     expect(find.text('Использовать правила'), findsOneWidget);
   });
+
+  testWidgets(
+    'a link is fetched on request and saved only after confirmation',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final requests = <Uri>[];
+      final store = _MemoryStore(
+        _Importer((url) async {
+          requests.add(url);
+          return _sample();
+        }),
+      );
+      await showSplit(tester, store);
+      await tester.pumpAndSettle();
+      final field = find.byType(CupertinoTextField);
+      Future<void> enter(String link) async {
+        await tester.tap(find.text('Добавить по ссылке'));
+        await tester.pumpAndSettle();
+        expect(find.byType(CupertinoActivityIndicator), findsNothing);
+        expect(find.textContaining('прямую HTTPS-ссылку'), findsOneWidget);
+        final input = tester.widget<CupertinoTextField>(field);
+        expect(input.enableIMEPersonalizedLearning, isFalse);
+        expect(input.autofillHints, isNull);
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .controller
+              .text,
+          isEmpty,
+        );
+        await tester.enterText(field, link);
+      }
+
+      final link = _sample().url!;
+      await enter(link.toString());
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+      expect(store.value.sources, isEmpty);
+      await enter('http://example.org/list');
+      await tester.tap(find.text('Предпросмотр'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Введите HTTPS-ссылку'), findsOneWidget);
+      expect(requests, isEmpty);
+      await enter('  $link  ');
+      expect(requests, isEmpty);
+      await tester.tap(find.text('Предпросмотр'));
+      await tester.pumpAndSettle();
+      expect(requests, [link]);
+      expect(find.text(link.host), findsOneWidget);
+      expect(find.textContaining('key=fixture'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(store.value.sources, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'a list is previewed before activation, with a reversible direction',

@@ -54,6 +54,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get splitLink => 'Добавить по ссылке';
 
   @override
+  String get splitLinkHint =>
+      'Вставьте прямую HTTPS-ссылку на список в формате JSON или TXT. Ссылка сохранится только после добавления списка.';
+
+  @override
   String get splitReplaceFile => 'Заменить файлом';
 
   @override

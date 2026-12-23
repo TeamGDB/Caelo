@@ -53,6 +53,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get splitLink => 'Add a link';
 
   @override
+  String get splitLinkHint =>
+      'Paste a direct HTTPS link to a JSON or text list. Caelo saves the link only when you add the list.';
+
+  @override
   String get splitReplaceFile => 'Replace from file';
 
   @override

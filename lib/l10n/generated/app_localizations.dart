@@ -182,6 +182,12 @@ abstract class AppLocalizations {
   /// **'Add a link'**
   String get splitLink;
 
+  /// No description provided for @splitLinkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a direct HTTPS link to a JSON or text list. Caelo saves the link only when you add the list.'**
+  String get splitLinkHint;
+
   /// No description provided for @splitReplaceFile.
   ///
   /// In en, this message translates to:

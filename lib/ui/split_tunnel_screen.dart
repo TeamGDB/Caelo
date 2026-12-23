@@ -136,7 +136,7 @@ class _SplitTunnelScreenState extends State<SplitTunnelScreen> {
   Future<void> _enter(_Entry kind) async {
     final l = AppLocalizations.of(context);
     final (title, hint, placeholder) = switch (kind) {
-      _Entry.url => (l.splitLink, l.splitFormats, 'https://'),
+      _Entry.url => (l.splitLink, l.splitLinkHint, 'https://'),
       _Entry.manual => (l.splitManual, l.splitManualHint, '192.0.2.0/24'),
       _Entry.domain => (l.splitDomain, l.splitDomainHint, 'example.org'),
     };
@@ -154,6 +154,9 @@ class _SplitTunnelScreenState extends State<SplitTunnelScreen> {
               autofocus: true,
               autocorrect: false,
               enableSuggestions: false,
+              // Ссылка может содержать личный параметр доступа к списку.
+              enableIMEPersonalizedLearning: false,
+              autofillHints: null,
               smartQuotesType: SmartQuotesType.disabled,
               smartDashesType: SmartDashesType.disabled,
               keyboardType: kind == _Entry.manual
