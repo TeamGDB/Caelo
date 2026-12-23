@@ -9,6 +9,7 @@ import 'package:caelo/l10n/generated/app_localizations.dart';
 import 'package:caelo/theme/app_theme.dart';
 import 'package:caelo/theme/palette.dart';
 import 'package:caelo/ui/split_tunnel_screen.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,19 @@ SplitSource _sample({
   url: local ? null : Uri.parse('https://example.org/list?key=fixture'),
 );
 
+class _FileImporter extends SplitImporter {
+  @override
+  Future<SplitSource> read(
+    String name,
+    Stream<List<int>> stream, {
+    Uri? url,
+  }) async {
+    final text = await utf8.decoder.bind(stream).join();
+    if (text == 'invalid') throw SplitError.invalid;
+    return SplitSource(name: name, prefixes: [text], updated: DateTime.now());
+  }
+}
+
 class _MemoryStore extends SplitStore {
   _MemoryStore(SplitImporter importer) : super(importer: importer);
   SplitSettings state = const SplitSettings();
@@ -48,7 +62,70 @@ class _MemoryStore extends SplitStore {
   }
 }
 
+class _BrokenStore extends SplitStore {
+  SplitSettings? recovered;
+  @override
+  SplitSettings? get value => recovered;
+  @override
+  Future<SplitSettings> load() async => throw SplitError.storage;
+  @override
+  Future<void> edit(
+    SplitSettings Function(SplitSettings current) change, {
+    bool reset = false,
+  }) async {
+    if (!reset) throw SplitError.storage;
+    recovered = change(const SplitSettings());
+    notifyListeners();
+  }
+}
+
+Future<void> showSplit(
+  WidgetTester tester,
+  SplitStore store, {
+  Future<XFile?> Function()? picker,
+}) async {
+  const palette = CaeloPalette.light;
+  await tester.pumpWidget(
+    CaeloColors(
+      palette: palette,
+      child: CupertinoApp(
+        locale: const Locale('ru'),
+        theme: CaeloTheme.data(palette),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SplitTunnelScreen(store: store, pickFile: picker),
+      ),
+    ),
+  );
+}
+
 void main() {
+  test('address lookup checks the full prefix, including partial bytes', () {
+    final source = SplitSource(
+      name: 'local',
+      updated: DateTime.now(),
+      prefixes: const [
+        '192.0.2.128/25',
+        '198.51.100.1/32',
+        '2001:db8:8000::/33',
+        '2001:db9::1/128',
+      ],
+    );
+    expect(source.prefixFor('192.0.2.127'), isNull);
+    expect(source.prefixFor(' 192.0.2.128 '), '192.0.2.128/25');
+    expect(source.prefixFor('192.0.2.255'), '192.0.2.128/25');
+    expect(source.prefixFor('198.51.100.1'), '198.51.100.1/32');
+    expect(source.prefixFor('198.51.100.2'), isNull);
+    expect(source.prefixFor('2001:db8:7fff::'), isNull);
+    expect(source.prefixFor('2001:DB8:8000::1'), '2001:db8:8000::/33');
+    expect(source.prefixFor('2001:db9:0::1'), '2001:db9::1/128');
+    expect(() => source.prefixFor('example.org'), throwsA(SplitError.invalid));
+  });
+
   group('local policies', () {
     late Directory dir;
     setUp(() async {
@@ -149,6 +226,28 @@ void main() {
       },
     );
 
+    test('disabling automatic updates discards a pending download', () async {
+      final started = Completer<void>();
+      final result = Completer<SplitSource>();
+      final store = SplitStore(
+        importer: _Importer((_) {
+          started.complete();
+          return result.future;
+        }),
+      );
+      final source = _sample(old: true);
+      await store.add(source);
+      await store.edit((s) => s.copy(enabled: true));
+      final refresh = store.refreshDue();
+      await started.future;
+      await store.edit((s) => s.copy(automatic: false));
+      result.complete(_sample(prefix: '2001:db8::/32'));
+      await refresh;
+      final saved = await SplitStore().load();
+      expect(saved.automatic, isFalse);
+      expect(saved.sources.single.prefixes, source.prefixes);
+    });
+
     test('in-flight refresh cannot resurrect a removed source', () async {
       final started = Completer<void>();
       final result = Completer<SplitSource>();
@@ -205,6 +304,30 @@ void main() {
     expect(await spool.exists(), isFalse);
   });
 
+  testWidgets('declining recovery keeps the reset action available', (
+    tester,
+  ) async {
+    final store = _BrokenStore();
+    await showSplit(tester, store);
+    await tester.pumpAndSettle();
+    final reset = find.text('Сбросить правила');
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(store.value, isNull);
+    expect(reset, findsOneWidget);
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(CupertinoAlertDialog), matching: reset),
+    );
+    await tester.pumpAndSettle();
+    expect(store.value?.enabled, isFalse);
+    expect(find.textContaining('Не удалось прочитать'), findsNothing);
+    expect(find.text('Использовать правила'), findsOneWidget);
+  });
+
   testWidgets(
     'a list is previewed before activation, with a reversible direction',
     (tester) async {
@@ -221,23 +344,7 @@ void main() {
           ),
         ),
       );
-      const palette = CaeloPalette.light;
-      await tester.pumpWidget(
-        CaeloColors(
-          palette: palette,
-          child: CupertinoApp(
-            locale: const Locale('ru'),
-            theme: CaeloTheme.data(palette),
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-            ],
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: SplitTunnelScreen(store: store),
-          ),
-        ),
-      );
+      await showSplit(tester, store);
       await tester.pumpAndSettle();
       expect(store.value.enabled, isFalse);
       expect(find.byIcon(CupertinoIcons.cloud_download), findsNothing);
@@ -249,6 +356,25 @@ void main() {
       await tester.tap(find.text('Предпросмотр'));
       await tester.pumpAndSettle();
       expect(find.text('192.0.2.0/24'), findsOneWidget);
+      expect(store.value.sources, isEmpty);
+      await tester.tap(find.byIcon(CupertinoIcons.search));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(CupertinoTextField), '192.0.2.44');
+      await tester.tap(find.text('Найти'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(CupertinoAlertDialog),
+          matching: find.text('192.0.2.0/24'),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(CupertinoTextField), '198.51.100.20');
+      await tester.tap(find.text('Найти'));
+      await tester.pumpAndSettle();
+      expect(find.text('Этого адреса нет в списке.'), findsOneWidget);
+      await tester.tap(find.text('Готово'));
+      await tester.pumpAndSettle();
       expect(store.value.sources, isEmpty);
       await tester.tap(find.text('Добавить список'));
       await tester.pumpAndSettle();
@@ -263,4 +389,50 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('a file replaces only its selected list after confirmation', (
+    tester,
+  ) async {
+    final store = _MemoryStore(_FileImporter());
+    final old = _sample(local: true).copy(enabled: false);
+    await store.add(old);
+    await store.add(_sample());
+    await store.edit((s) => s.copy(enabled: true, mode: SplitMode.only));
+    var text = 'invalid';
+    await showSplit(
+      tester,
+      store,
+      picker: () async => XFile.fromData(utf8.encode(text), name: 'new.txt'),
+    );
+    await tester.pumpAndSettle();
+    final replace = find.text('Заменить файлом');
+    Future<void> pick() async {
+      await tester.ensureVisible(replace);
+      await tester.tap(replace);
+      await tester.pumpAndSettle();
+    }
+
+    await pick();
+    expect(store.value.sources.first, same(old));
+    expect(find.textContaining('Проверьте формат'), findsOneWidget);
+    text = '2001:db8::/32';
+    await pick();
+    expect(find.text(text), findsOneWidget);
+    expect(store.value.sources.first, same(old));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(store.value.sources.first, same(old));
+    await pick();
+    await tester.tap(find.text('Заменить список'));
+    await tester.pumpAndSettle();
+    final settings = store.value;
+    expect(settings.sources, hasLength(2));
+    expect(settings.sources.first.prefixes, [text]);
+    expect(settings.sources.first.enabled, isFalse);
+    expect(settings.policy(), {
+      'mode': 'only',
+      'prefixes': ['192.0.2.0/24'],
+    });
+    expect(tester.takeException(), isNull);
+  });
 }

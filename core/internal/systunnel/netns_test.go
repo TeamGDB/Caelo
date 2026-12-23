@@ -15,6 +15,7 @@ package systunnel
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -31,6 +32,16 @@ const serverHost = "192.0.2.1"
 
 func network(t *testing.T) {
 	t.Helper()
+	// Не меняем маршруты в рабочей сети, даже если тест запустили с правами root.
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iface := range ifaces {
+		if iface.Name != "lo" {
+			t.Skip("нужно пустое сетевое пространство с одним lo")
+		}
+	}
 	for _, args := range [][]string{
 		{"link", "set", "lo", "up"},
 		{"link", "add", "uplink", "type", "dummy"},
@@ -40,6 +51,15 @@ func network(t *testing.T) {
 	} {
 		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil {
 			t.Skipf("not in a namespace of our own (ip %v: %v %s); run under unshare -rnm", args, err, out)
+		}
+		if args[0] == "link" && args[1] == "add" {
+			// Следующий тест должен проверить свой туннель, а не пропуститься
+			// из-за уже занятого имени временного интерфейса.
+			t.Cleanup(func() {
+				if out, err := exec.Command("ip", "link", "del", "uplink").CombinedOutput(); err != nil {
+					t.Errorf("удаление uplink: %v %s", err, out)
+				}
+			})
 		}
 	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check source/signed network rights; the optional UDP regression runs only in CI."""
+"""Check source/signed network and file picker rights; the optional UDP regression runs only in CI."""
 import argparse
 import os
 import pathlib
@@ -12,10 +12,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CLIENT = 'com.apple.security.network.client'
 SERVER = 'com.apple.security.network.server'
 SANDBOX = 'com.apple.security.app-sandbox'
+READ_SELECTED = 'com.apple.security.files.user-selected.read-only'
 
 
-def require_network(rights, label, sandbox=False):
+def require_rights(rights, label, sandbox=False, *, app):
     needed = [CLIENT, SERVER] + ([SANDBOX] if sandbox else [])
+    if app:
+        needed.append(READ_SELECTED)
     missing = [key for key in needed if rights.get(key) is not True]
     if missing:
         raise RuntimeError(f'{label}: missing true entitlement(s): {", ".join(missing)}')
@@ -30,7 +33,7 @@ def source_rights():
     result = {}
     for label, name, sandbox in files:
         rights = plistlib.loads((ROOT / name).read_bytes())
-        require_network(rights, label, sandbox)
+        require_rights(rights, label, sandbox, app=name.startswith("macos/Runner/"))
         result[label] = rights
     return result
 
@@ -47,7 +50,7 @@ def verify_app(app):
         if not bundle.is_dir():
             raise RuntimeError(f'{label} is missing: {bundle}')
         subprocess.run(['codesign', '--verify', '--strict', str(bundle)], capture_output=True, check=True)
-        require_network(signed_rights(bundle), label, sandbox=True)
+        require_rights(signed_rights(bundle), label, sandbox=True, app=bundle == app)
         print(f'{label}: sandbox, network.client and network.server verified')
 
 
@@ -124,7 +127,7 @@ def main():
     parser.add_argument('--exercise-bind', action='store_true', help='CI only: signed sandbox UDP bind, without packets or VPN')
     args = parser.parse_args()
     rights = source_rights()
-    print('Source entitlements: network rights are present')
+    print('Source entitlements: network and file picker rights are present')
     if args.app:
         verify_app(args.app)
     if args.exercise_bind:

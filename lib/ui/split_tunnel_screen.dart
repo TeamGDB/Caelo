@@ -12,7 +12,8 @@ import '../theme/palette.dart';
 import 'widgets/caelo_surface.dart';
 
 class SplitTunnelScreen extends StatefulWidget {
-  const SplitTunnelScreen({this.store, super.key});
+  const SplitTunnelScreen({this.store, this.pickFile, super.key});
+  final Future<XFile?> Function()? pickFile;
   final SplitStore? store;
 
   @override
@@ -80,39 +81,56 @@ class _SplitTunnelScreenState extends State<SplitTunnelScreen> {
         false;
   }
 
-  Future<void> _preview(SplitSource source, {bool adding = false}) async {
+  Future<void> _preview(
+    SplitSource source, {
+    bool adding = false,
+    SplitSource? replacing,
+  }) async {
     if (!mounted) return;
+    final l = AppLocalizations.of(context);
+    final action = replacing != null
+        ? l.splitReplace
+        : adding
+        ? l.splitAdd
+        : l.done;
     final accepted = await Navigator.push<bool>(
       context,
       CupertinoPageRoute(
-        builder: (_) => _AddressPreview(source: source, adding: adding),
+        builder: (_) => _AddressPreview(source: source, action: action),
       ),
     );
-    if (accepted == true && adding && mounted) await store.add(source);
+    if (accepted != true || !mounted) return;
+    if (replacing != null) {
+      await store.replace(replacing, source.copy(enabled: replacing.enabled));
+    } else if (adding) {
+      await store.add(source);
+    }
   }
 
-  Future<void> _importFile() async {
-    final file = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(
-          label: 'IP',
-          extensions: ['txt', 'json', 'list', 'cidr'],
-          mimeTypes: [
-            'text/plain',
-            'application/json',
-            'application/octet-stream',
-          ],
-          uniformTypeIdentifiers: [
-            'public.json',
-            'public.plain-text',
-            'public.data',
-          ],
-        ),
-      ],
-    );
+  Future<XFile?> _pickFile() => openFile(
+    acceptedTypeGroups: const [
+      XTypeGroup(
+        label: 'IP',
+        extensions: ['txt', 'json', 'list', 'cidr'],
+        mimeTypes: [
+          'text/plain',
+          'application/json',
+          'application/octet-stream',
+        ],
+        uniformTypeIdentifiers: [
+          'public.json',
+          'public.plain-text',
+          'public.data',
+        ],
+      ),
+    ],
+  );
+
+  Future<void> _importFile([SplitSource? previous]) async {
+    final file = await (widget.pickFile ?? _pickFile)();
     if (file == null || !mounted) return;
     final source = await store.importer.read(file.name, file.openRead());
-    await _preview(source, adding: true);
+    await _preview(source, adding: previous == null, replacing: previous);
   }
 
   Future<void> _enter(_Entry kind) async {
@@ -232,17 +250,22 @@ class _SplitTunnelScreenState extends State<SplitTunnelScreen> {
                             Text(l.splitSystem, style: CaeloTheme.body(p))
                           else if (s == null && error != null)
                             CupertinoButton(
-                              onPressed: () => _run(() async {
-                                if (await _confirm(
-                                  l.splitConfirmReset,
-                                  l.splitReset,
-                                )) {
-                                  await store.edit(
-                                    (_) => const SplitSettings(),
-                                    reset: true,
-                                  );
-                                }
-                              }),
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      if (await _confirm(
+                                            l.splitConfirmReset,
+                                            l.splitReset,
+                                          ) &&
+                                          mounted) {
+                                        await _run(
+                                          () => store.edit(
+                                            (_) => const SplitSettings(),
+                                            reset: true,
+                                          ),
+                                        );
+                                      }
+                                    },
                               child: Text(l.splitReset),
                             )
                           else if (s != null) ...[
@@ -427,6 +450,14 @@ class _SplitTunnelScreenState extends State<SplitTunnelScreen> {
                               ? null
                               : () => _run(() => store.refresh(source)),
                           child: Text(l.splitRefresh),
+                        )
+                      else
+                        CupertinoButton(
+                          sizeStyle: CupertinoButtonSize.small,
+                          onPressed: busy
+                              ? null
+                              : () => _run(() => _importFile(source)),
+                          child: Text(l.splitReplaceFile),
                         ),
                     ],
                   ),
@@ -526,9 +557,64 @@ class _Caption extends StatelessWidget {
 }
 
 class _AddressPreview extends StatelessWidget {
-  const _AddressPreview({required this.source, required this.adding});
+  const _AddressPreview({required this.source, required this.action});
   final SplitSource source;
-  final bool adding;
+  final String action;
+
+  Future<void> _checkAddress(BuildContext context) async {
+    final l = AppLocalizations.of(context);
+    var input = '';
+    String? result;
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          void check() {
+            update(() {
+              try {
+                result = source.prefixFor(input) ?? l.splitNoMatch;
+              } on SplitError {
+                result = l.splitBadIP;
+              }
+            });
+          }
+
+          return CupertinoAlertDialog(
+            title: Text(l.splitCheckIP),
+            content: Column(
+              children: [
+                const SizedBox(height: 12),
+                CupertinoTextField(
+                  autofocus: true,
+                  placeholder: '192.0.2.1',
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (value) {
+                    input = value;
+                    if (result != null) update(() => result = null);
+                  },
+                  onSubmitted: (_) => check(),
+                ),
+                if (result != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(liveRegion: true, child: Text(result!)),
+                  ),
+              ],
+            ),
+            actions: [
+              CupertinoDialogAction(
+                onPressed: () => Navigator.pop(context),
+                child: Text(l.done),
+              ),
+              CupertinoDialogAction(onPressed: check, child: Text(l.splitFind)),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -539,6 +625,11 @@ class _AddressPreview extends StatelessWidget {
       navigationBar: CupertinoNavigationBar(
         transitionBetweenRoutes: false,
         middle: Text(l.splitPreview),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: () => _checkAddress(context),
+          child: Icon(CupertinoIcons.search, semanticLabel: l.splitCheckIP),
+        ),
         backgroundColor: p.surface1,
       ),
       child: CaeloPageSurface(
@@ -578,8 +669,8 @@ class _AddressPreview extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   CupertinoButton.filled(
-                    onPressed: () => Navigator.pop(context, adding),
-                    child: Text(adding ? l.splitAdd : l.done),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(action),
                   ),
                 ],
               ),

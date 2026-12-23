@@ -53,6 +53,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get splitLink => 'Add a link';
 
   @override
+  String get splitReplaceFile => 'Replace from file';
+
+  @override
+  String get splitReplace => 'Replace list';
+
+  @override
+  String get splitCheckIP => 'Find an IP in this list';
+
+  @override
+  String get splitFind => 'Find';
+
+  @override
+  String get splitNoMatch => 'This address is not in the list.';
+
+  @override
+  String get splitBadIP => 'Enter an IPv4 or IPv6 address.';
+
+  @override
   String get splitFile => 'Import a file';
 
   @override

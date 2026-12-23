@@ -182,6 +182,42 @@ abstract class AppLocalizations {
   /// **'Add a link'**
   String get splitLink;
 
+  /// No description provided for @splitReplaceFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace from file'**
+  String get splitReplaceFile;
+
+  /// No description provided for @splitReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace list'**
+  String get splitReplace;
+
+  /// No description provided for @splitCheckIP.
+  ///
+  /// In en, this message translates to:
+  /// **'Find an IP in this list'**
+  String get splitCheckIP;
+
+  /// No description provided for @splitFind.
+  ///
+  /// In en, this message translates to:
+  /// **'Find'**
+  String get splitFind;
+
+  /// No description provided for @splitNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'This address is not in the list.'**
+  String get splitNoMatch;
+
+  /// No description provided for @splitBadIP.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an IPv4 or IPv6 address.'**
+  String get splitBadIP;
+
   /// No description provided for @splitFile.
   ///
   /// In en, this message translates to:

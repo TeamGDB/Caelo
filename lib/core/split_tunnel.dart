@@ -45,6 +45,37 @@ class SplitSource {
   final bool enabled;
   final DateTime? failedAt;
 
+  /// Только поиск по локальному списку. Фактический маршрут зависит ещё
+  /// от режима, доступных семейств адресов и DNS текущего профиля.
+  String? prefixFor(String input) {
+    final address = InternetAddress.tryParse(input.trim());
+    if (address == null || input.contains('%')) throw SplitError.invalid;
+    final bytes = address.rawAddress;
+    for (final prefix in prefixes) {
+      final slash = prefix.lastIndexOf('/');
+      if (slash < 0 || prefix.contains(':') != (bytes.length == 16)) continue;
+      final network = InternetAddress.tryParse(prefix.substring(0, slash));
+      final bits = int.tryParse(prefix.substring(slash + 1));
+      if (network == null ||
+          bits == null ||
+          bits < 1 ||
+          bits > bytes.length * 8) {
+        continue;
+      }
+      final base = network.rawAddress;
+      var matches = true;
+      for (var i = 0; i * 8 < bits; i++) {
+        final shift = (8 - (bits - i * 8)).clamp(0, 7);
+        if (base[i] >> shift != bytes[i] >> shift) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) return prefix;
+    }
+    return null;
+  }
+
   SplitSource copy({bool? enabled, DateTime? failedAt}) => SplitSource(
     name: name,
     prefixes: prefixes,
@@ -329,7 +360,16 @@ class SplitStore extends ChangeNotifier {
     ),
   );
 
-  Future<void> replace(SplitSource previous, SplitSource? next) => edit((s) {
+  Future<void> replace(
+    SplitSource previous,
+    SplitSource? next, {
+    bool automatic = false,
+  }) => edit((s) {
+    // Пока шла загрузка, человек мог выключить обновления или сами правила.
+    // Проверяем внутри очереди, вместе с проверкой исходного снимка.
+    if (automatic && (!s.enabled || !s.automatic || !previous.enabled)) {
+      return s;
+    }
     if (!s.sources.contains(previous)) return s;
     return s.copy(
       sources: [
@@ -339,12 +379,20 @@ class SplitStore extends ChangeNotifier {
     );
   });
 
-  Future<void> refresh(SplitSource source) async {
+  Future<void> refresh(SplitSource source, {bool automatic = false}) async {
     try {
       final updated = await importer.fetch(source.url!);
-      await replace(source, updated.copy(enabled: source.enabled));
+      await replace(
+        source,
+        updated.copy(enabled: source.enabled),
+        automatic: automatic,
+      );
     } on Object {
-      await replace(source, source.copy(failedAt: DateTime.now()));
+      await replace(
+        source,
+        source.copy(failedAt: DateTime.now()),
+        automatic: automatic,
+      );
       rethrow;
     }
   }
@@ -369,7 +417,7 @@ class SplitStore extends ChangeNotifier {
           continue;
         }
         try {
-          await refresh(source);
+          await refresh(source, automatic: true);
         } on Object {
           /* Keep the last complete list. */
         }

@@ -54,6 +54,24 @@ class AppLocalizationsRu extends AppLocalizations {
   String get splitLink => 'Добавить по ссылке';
 
   @override
+  String get splitReplaceFile => 'Заменить файлом';
+
+  @override
+  String get splitReplace => 'Заменить список';
+
+  @override
+  String get splitCheckIP => 'Найти IP в списке';
+
+  @override
+  String get splitFind => 'Найти';
+
+  @override
+  String get splitNoMatch => 'Этого адреса нет в списке.';
+
+  @override
+  String get splitBadIP => 'Введите адрес IPv4 или IPv6.';
+
+  @override
   String get splitFile => 'Импортировать файл';
 
   @override
