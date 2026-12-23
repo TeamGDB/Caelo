@@ -227,7 +227,7 @@ jobs:
         with: { name: linux-x64-tarball, path: dist/*.tar.gz, if-no-files-found: error }
 
   macos:
-    runs-on: macos-latest
+    runs-on: ${{ vars.CAELO_MACOS_INTEL == 'true' && 'macos-26-intel' || 'macos-latest' }}
     needs: version
     # The version the release calls itself, rather than whatever git
     # makes of the runner's checkout. See scripts/build-windows.sh.
@@ -315,7 +315,7 @@ jobs:
   # on this job -- a failed upload should not hold back four platforms that have
   # something to ship.
   ios:
-    runs-on: macos-latest
+    runs-on: ${{ vars.CAELO_MACOS_INTEL == 'true' && 'macos-26-intel' || 'macos-latest' }}
     needs: version
     # The version the release calls itself, rather than whatever git
     # makes of the runner's checkout. See scripts/build-windows.sh.
