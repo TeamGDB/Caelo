@@ -14,23 +14,21 @@ import (
 
 	"github.com/TeamGDB/Caelo/core/internal/protocol"
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 func TestPeerObserverCountsFirstIOAndReleases(t *testing.T) {
 	counters := newPeerCounters()
 	defer counters.release()
 	observer := PeerObserver{ObserverId: counters.id}
-	dialer := &finalmask.Dialer{DialTCP: func(xnet.Destination) (net.Conn, error) { return nil, io.EOF }}
-	_, err := observer.WrapConnClient(nil, &xnet.Destination{}, dialer)
-	if !errors.Is(err, io.EOF) {
-		t.Fatal(err)
-	}
+	dialer := &internet.MaskDialer{DialTCP: func(context.Context, xnet.Destination) (net.Conn, error) {
+		t.Fatal("наблюдатель открыл второй сокет")
+		return nil, io.EOF
+	}}
 	left, right := net.Pipe()
 	defer right.Close()
 	_ = right.SetDeadline(time.Now().Add(2 * time.Second))
-	dialer.DialTCP = func(xnet.Destination) (net.Conn, error) { return left, nil }
-	wrapped, err := observer.WrapConnClient(nil, &xnet.Destination{}, dialer)
+	wrapped, err := observer.WrapConnClient(t.Context(), left, &xnet.Destination{}, dialer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,12 +46,15 @@ func TestPeerObserverCountsFirstIOAndReleases(t *testing.T) {
 	}
 	m := map[string]uint64{}
 	counters.snapshot(m)
-	if m["peer_tcp_attempts"] != 2 || m["peer_tcp_connected"] != 1 || m["peer_tcp_failed"] != 1 ||
+	if m["peer_tcp_connected"] != 1 ||
 		m["peer_first_write"] != 1 || m["peer_first_read"] != 1 ||
 		m["peer_tx_bytes"] != 12 || m["peer_rx_bytes"] != 12 {
 		t.Fatalf("counters %v", m)
 	}
 	counters.release()
+	if passthrough, err := observer.WrapConnClient(t.Context(), left, nil, dialer); err != nil || passthrough != left {
+		t.Fatal("после остановки диагностики соединение должно остаться прежним", err)
+	}
 	if _, loaded := observers.Load(counters.id); loaded {
 		t.Fatal("per-tunnel observer leaked")
 	}

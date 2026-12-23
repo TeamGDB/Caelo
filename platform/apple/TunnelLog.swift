@@ -165,13 +165,13 @@ struct TransportWindows {
               let session = (status["since_unix"] as? NSNumber)?.int64Value,
               let details = status["diagnostics"] as? [String: Any],
               let counters = details["counters"] as? [String: Any],
-              counters["peer_tcp_attempts"] != nil,
+              counters["peer_tcp_connected"] != nil,
               counters["tun_downlink_bytes"] != nil else {
             self = TransportWindows()
             return nil
         }
         let fields = [
-            ("dial", "peer_tcp_attempts"), ("failed", "peer_tcp_failed"),
+            ("connected", "peer_tcp_connected"),
             ("closed", "peer_closed"), ("eof", "peer_eof"), ("errors", "peer_io_errors"),
             ("peer_tx", "peer_tx_bytes"), ("peer_rx", "peer_rx_bytes"),
             ("proxy_tx", "outbound_uplink_bytes"), ("proxy_rx", "outbound_downlink_bytes"),
@@ -191,7 +191,7 @@ struct TransportWindows {
         }
         func delta(_ key: String) -> Int64 { current[key, default: 0] - old.values[key, default: 0] }
         var events = [String]()
-        if ["dial", "failed", "closed", "eof", "errors"].contains(where: { delta($0) > 0 }) {
+        if ["connected", "closed", "eof", "errors"].contains(where: { delta($0) > 0 }) {
             events.append("socket")
         }
         if delta("dropped") > 0 { events.append("drop") }
