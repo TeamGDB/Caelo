@@ -1,6 +1,7 @@
 package vless
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -8,7 +9,7 @@ import (
 	"sync/atomic"
 
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 // The typed Xray configuration crosses a serialization boundary. Keep
@@ -17,9 +18,9 @@ var observers sync.Map
 var observerSequence atomic.Uint64
 
 type peerCounters struct {
-	id                                                                    uint64
-	attempts, connected, failed, firstWrite, firstRead, readErr, writeErr atomic.Uint64
-	tx, rx, closed, eof, ioErrors                                         atomic.Uint64
+	id                                                  uint64
+	connected, firstWrite, firstRead, readErr, writeErr atomic.Uint64
+	tx, rx, closed, eof, ioErrors                       atomic.Uint64
 }
 
 func newPeerCounters() *peerCounters {
@@ -34,9 +35,7 @@ func (c *peerCounters) release() {
 	}
 }
 func (c *peerCounters) snapshot(m map[string]uint64) {
-	m["peer_tcp_attempts"] = c.attempts.Load()
 	m["peer_tcp_connected"] = c.connected.Load()
-	m["peer_tcp_failed"] = c.failed.Load()
 	m["peer_first_write"] = c.firstWrite.Load()
 	m["peer_first_read"] = c.firstRead.Load()
 	m["peer_read_failed"] = c.readErr.Load()
@@ -48,26 +47,21 @@ func (c *peerCounters) snapshot(m map[string]uint64) {
 	m["peer_io_errors"] = c.ioErrors.Load()
 }
 
-var _ finalmask.TCPMask = (*PeerObserver)(nil)
-var _ finalmask.TcpMaskConn = (*observedConn)(nil)
+var _ internet.TCPMask = (*PeerObserver)(nil)
+var _ internet.TcpMaskConn = (*observedConn)(nil)
 
-func (*PeerObserver) HandleDial() {}
-func (*PeerObserver) WrapConnServer(net.Conn) (net.Conn, error) {
+func (*PeerObserver) WrapConnServer(context.Context, net.Conn) (net.Conn, error) {
 	return nil, errors.New("client observer only")
 }
 
-func (o *PeerObserver) WrapConnClient(_ net.Conn, dest *xnet.Destination, dialer *finalmask.Dialer) (net.Conn, error) {
+// С 26.12.22 Xray открывает TCP до вызова профиля. Здесь видны только
+// установленные соединения. Повторный Dial оставил бы первый сокет открытым.
+func (o *PeerObserver) WrapConnClient(_ context.Context, conn net.Conn, _ *xnet.Destination, _ *internet.MaskDialer) (net.Conn, error) {
 	value, ok := observers.Load(o.ObserverId)
 	if !ok {
-		return dialer.DialTCP(*dest)
+		return conn, nil
 	}
 	c := value.(*peerCounters)
-	c.attempts.Add(1)
-	conn, err := dialer.DialTCP(*dest)
-	if err != nil {
-		c.failed.Add(1)
-		return nil, err
-	}
 	c.connected.Add(1)
 	return &observedConn{Conn: conn, c: c}, nil
 }

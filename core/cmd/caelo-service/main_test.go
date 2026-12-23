@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/TeamGDB/Caelo/core/internal/ipc"
+	"github.com/TeamGDB/Caelo/core/internal/split"
 	"github.com/TeamGDB/Caelo/core/internal/systunnel"
 )
 
@@ -15,6 +16,21 @@ import (
 // as the replies are: a request the service will refuse must be refused before
 // anything privileged is reached, and a nil pointer is the bluntest way to
 // prove nothing touched it.
+
+func TestSplitCannotFallBackToOrdinaryConnect(t *testing.T) {
+	for _, request := range []ipc.Request{
+		{Command: ipc.CommandConnectSplit},
+		{Command: ipc.CommandConnect, Split: &split.Policy{Mode: split.Only}},
+	} {
+		request.ProtocolVersion = ipc.ProtocolVersion
+		if reply := handle(request, nil); reply.OK || reply.Error != "invalid split policy" {
+			t.Fatalf("unexpected reply: %+v", reply)
+		}
+	}
+	if !fromStatus(systunnel.Status{Up: true, Split: true}).Split {
+		t.Fatal("adopting the tunnel would lose its routing mode")
+	}
+}
 
 func TestVersionIsAnsweredWhateverTheCallerSpeaks(t *testing.T) {
 	t.Parallel()

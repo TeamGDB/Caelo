@@ -23,6 +23,10 @@ enum TunnelPhase {
 /// locale — they run below the interface — and a English sentence handed upwards
 /// would appear untranslated in a Russian window.
 enum TunnelFailure {
+  /// The local policy could not be applied. Retrying unrelated servers will
+  /// not fix an oversized or incompatible routing table.
+  splitRoutes,
+
   /// The local packet bridge stopped. Capture remains installed until the
   /// person disconnects; do not turn this into automatic server failover.
   packetTransportStopped,

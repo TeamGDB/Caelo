@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:caelo/core/access_network.dart';
 import 'package:caelo/core/tunnel.dart';
 import 'package:caelo/core/tunnel_controller.dart';
+import 'package:caelo/core/tunnel_health.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_tunnel_client.dart';
@@ -110,6 +112,207 @@ void main() {
     late _ScriptedClient scripted;
 
     setUp(() => scripted = _ScriptedClient());
+
+    TunnelHealth trafficMonitor() => TunnelHealth(
+      startDelay: const Duration(hours: 1),
+      read: () async => {
+        'up': true,
+        'full_ipv4': true,
+        'since_unix': 10,
+        'protocol': 'VLESS',
+      },
+      request: (_, _) async => (stage: 'tcp', error: 'timeout', http: null),
+    );
+
+    test(
+      'manual selection stays put on device failure and watchdog loss',
+      () async {
+        final monitor = trafficMonitor();
+        var attempts = 0;
+        final controller = TunnelController(
+          scripted,
+          health: monitor,
+          prepare: (_, _) async {
+            attempts++;
+            return const PreparedConnection.ready('pinned');
+          },
+          alternative: (_, _) async =>
+              fail('manual choice must not try another mask'),
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        for (var i = 0; i < 3; i++) {
+          await monitor.check();
+        }
+        expect(monitor.value, TrafficState.noReply);
+        expect(controller.value.phase, TunnelPhase.connected);
+        expect(scripted.disconnects, 0);
+        scripted.lose();
+        await Future<void>.delayed(Duration.zero);
+        expect(attempts, 1);
+        expect(scripted.connects, 1);
+        expect(controller.value.failure, TunnelFailure.connectionLost);
+      },
+    );
+
+    test(
+      'two failures try one alternate profile before retiring the server',
+      () async {
+        final monitor = trafficMonitor();
+        final order = <String>[];
+        final controller = TunnelController(
+          scripted,
+          health: monitor,
+          prepare: (tried, _) async {
+            final id = tried.contains('a') ? 'b' : 'a';
+            order.add('server-$id');
+            return PreparedConnection.ready(id, retryable: true);
+          },
+          alternative: (id, _) async {
+            expect(scripted.current.phase, TunnelPhase.disconnected);
+            order.add('profile-$id');
+            return PreparedConnection.ready(id, retryable: true);
+          },
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        await monitor.check();
+        expect(scripted.disconnects, 0);
+        await monitor.check();
+        await pumpEventQueue();
+        expect(order, ['server-a', 'profile-a']);
+        expect(scripted.connects, 2);
+        await monitor.check();
+        await monitor.check();
+        await pumpEventQueue();
+        expect(order, ['server-a', 'profile-a', 'server-b']);
+        expect(scripted.connects, 3);
+      },
+    );
+
+    test(
+      'a recovered path, a network change and manual selection cancel escalation',
+      () async {
+        final monitor = trafficMonitor();
+        var automatic = true;
+        final controller = TunnelController(
+          scripted,
+          health: monitor,
+          automaticSelected: () => automatic,
+          prepare: (_, _) async =>
+              const PreparedConnection.ready('a', retryable: true),
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        await monitor.check();
+        monitor.onResult!(TrafficState.verified);
+        await monitor.check();
+        monitor.watch(false);
+        monitor.watch(true);
+        await monitor.check();
+        automatic = false;
+        await monitor.check();
+        await pumpEventQueue();
+        expect(scripted.disconnects, 0);
+        expect(scripted.connects, 1);
+      },
+    );
+
+    test(
+      'stop during recovery cancels both the alternative and subsequent server',
+      () async {
+        final gate = Completer<PreparedConnection?>();
+        final controller = TunnelController(
+          scripted,
+          health: trafficMonitor(),
+          prepare: (_, _) async =>
+              const PreparedConnection.ready('a', retryable: true),
+          alternative: (_, _) => gate.future,
+        );
+        addTearDown(controller.dispose);
+        await controller.toggle();
+        scripted.lose();
+        await pumpEventQueue();
+        expect(controller.value.phase, TunnelPhase.connecting);
+        await controller.toggle();
+        gate.complete(null);
+        await pumpEventQueue();
+        expect(controller.value.phase, TunnelPhase.disconnected);
+        expect(scripted.connects, 1);
+      },
+    );
+
+    testWidgets('automatic retry waits for the failed VPN route to disappear', (
+      tester,
+    ) async {
+      final network = NetworkMonitor.instance;
+      network.update(AccessNetwork.wifi);
+      addTearDown(() => network.update(AccessNetwork.unknown));
+      scripted.outcomes = [TunnelPhase.failed, TunnelPhase.connected];
+      final seen = <Set<String>>[];
+      final controller = TunnelController(
+        scripted,
+        isConfigured: () async => true,
+        settleAfterDisconnect: network.settleAfterVpnStop,
+        prepare: (tried, cancelled) async {
+          seen.add({...tried});
+          if (tried.isNotEmpty) {
+            final before = network.revision;
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            if (network.revision != before) {
+              return const PreparedConnection.cancelled();
+            }
+          }
+          return PreparedConnection.ready('s${seen.length}', retryable: true);
+        },
+      );
+      addTearDown(controller.dispose);
+      final pending = controller.toggle();
+      await tester.pump();
+      await tester.pump(Duration.zero);
+      await tester.pump(const Duration(milliseconds: 55));
+      network.update(AccessNetwork.offline);
+      await tester.pump(const Duration(milliseconds: 59));
+      network.update(AccessNetwork.wifi);
+      await tester.pump(const Duration(milliseconds: 236));
+      expect(seen, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(Duration.zero);
+      await pending;
+      expect(seen, [
+        <String>{},
+        {'s1'},
+      ]);
+      expect(controller.value.phase, TunnelPhase.connected);
+      expect(scripted.connects, 2);
+      await controller.toggle();
+      await tester.pump();
+    });
+
+    test(
+      'stop during failed-start cleanup prevents an automatic retry',
+      () async {
+        scripted.outcomes = [TunnelPhase.failed, TunnelPhase.connected];
+        final gate = Completer<void>();
+        final controller = TunnelController(
+          scripted,
+          isConfigured: () async => true,
+          prepare: (_, _) async =>
+              const PreparedConnection.ready('s1', retryable: true),
+          settleAfterDisconnect: () => gate.future,
+        );
+        addTearDown(controller.dispose);
+        final pending = controller.toggle();
+        await pumpEventQueue();
+        expect(controller.value.phase, TunnelPhase.connecting);
+        await controller.toggle();
+        gate.complete();
+        await pending;
+        expect(scripted.connects, 1);
+        expect(controller.value.phase, TunnelPhase.disconnected);
+      },
+    );
 
     test('prepares before connecting, every time', () async {
       final order = <String>[];
@@ -332,6 +535,7 @@ class _ScriptedClient implements TunnelClient {
   final _changes = StreamController<TunnelStatus>.broadcast();
   List<TunnelPhase> outcomes = [];
   int connects = 0;
+  int disconnects = 0;
   void Function()? onConnect;
 
   @override
@@ -365,6 +569,7 @@ class _ScriptedClient implements TunnelClient {
 
   @override
   Future<void> disconnect() async {
+    disconnects++;
     _emit(const TunnelStatus(phase: TunnelPhase.disconnecting));
     _emit(const TunnelStatus.disconnected());
   }

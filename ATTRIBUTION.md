@@ -13,7 +13,7 @@ These are consumed as ordinary dependencies, not copied into this tree.
 
 | Project | License | Version | Notes |
 | --- | --- | --- | --- |
-| [Xray-core](https://github.com/XTLS/Xray-core) | MPL-2.0 | v26.11.9 | VLESS (REALITY, TLS, Vision, XHTTP) and its TUN input, imported as a Go module by the core and used as published. MPL-2.0 is file-level copyleft compatible with GPL-3.0: its files stay under MPL in a larger GPL work. Updated with `scripts/update-xray.sh`. |
+| [Xray-core](https://github.com/XTLS/Xray-core) | MPL-2.0 | v26.12.22 | VLESS (REALITY, TLS, Vision, XHTTP) and its TUN input, imported as a Go module by the core and used as published. MPL-2.0 is file-level copyleft compatible with GPL-3.0: its files stay under MPL in a larger GPL work. Updated with `scripts/update-xray.sh`. |
 | [amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) | MIT | v3.1.20260814 | The AmneziaWG implementation, used as published. |
 | [GopherLua](https://github.com/yuin/gopher-lua) | MIT | v1.1.2 | Runs bundled datagram and stream functions shared by the application and diagnostic command. |
 | [crypto](https://github.com/dart-lang/core/tree/main/pkgs/crypto) | BSD-3-Clause | 3.0.7 | SHA-256 digests for the local masking profile history. |

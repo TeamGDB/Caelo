@@ -13,12 +13,12 @@ import (
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
-var _ finalmask.TCPMask = (*SocketProfile)(nil)
-var _ finalmask.TcpMaskConn = (*splitConn)(nil)
-var _ finalmask.UDPMask = (*SocketProfile)(nil)
+var _ internet.TCPMask = (*SocketProfile)(nil)
+var _ internet.TcpMaskConn = (*splitConn)(nil)
+var _ internet.UDPMask = (*SocketProfile)(nil)
 
 // Xray's JSON registry only understands its own mask names. Put our local
 // protobuf on the already parsed outbound, before Xray builds its dialer.
@@ -52,8 +52,8 @@ func configureSocket(config *core.Config, link *Link, observer *peerCounters) er
 			settings.Tcpmasks = append(settings.Tcpmasks, mask)
 		}
 		if observer != nil {
-			// Xray constructs the stack in reverse. The innermost observer
-			// therefore counts the real dial and first socket I/O below TLS.
+			// Xray оборачивает сокет в обратном порядке. Считаем байты на
+			// уже открытом соединении, до обработки остальными профилями.
 			settings.Tcpmasks = append(settings.Tcpmasks, serial.ToTypedMessage(&PeerObserver{ObserverId: observer.id}))
 		}
 		out.SenderSettings = serial.ToTypedMessage(sender)
@@ -62,7 +62,7 @@ func configureSocket(config *core.Config, link *Link, observer *peerCounters) er
 	return zapret2.ErrProfile
 }
 
-func (p *SocketProfile) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *finalmask.Dialer) (net.Conn, error) {
+func (p *SocketProfile) WrapConnClient(_ context.Context, conn net.Conn, _ *xnet.Destination, _ *internet.MaskDialer) (net.Conn, error) {
 	plan, ok := (zapret2.Selection{TCP: p.ProfileId}).Stream()
 	if !ok || !plan.UsesLua() || conn == nil {
 		return nil, zapret2.ErrProfile
@@ -70,7 +70,7 @@ func (p *SocketProfile) WrapConnClient(conn net.Conn, _ *xnet.Destination, _ *fi
 	return &splitConn{Conn: conn, plan: plan, closed: make(chan struct{})}, nil
 }
 
-func (*SocketProfile) WrapConnServer(net.Conn) (net.Conn, error) {
+func (*SocketProfile) WrapConnServer(context.Context, net.Conn) (net.Conn, error) {
 	return nil, errors.New("client-only stream profile")
 }
 
@@ -135,7 +135,7 @@ func (c *splitConn) Write(data []byte) (int, error) {
 
 // H3 uses QUIC. The adapter can prepend independent datagrams, but can
 // never resize, replace or replay an encrypted QUIC packet.
-func (p *SocketProfile) WrapPacketConnClient(conn net.PacketConn, _ *xnet.Destination, _ *finalmask.Dialer) (net.PacketConn, error) {
+func (p *SocketProfile) WrapPacketConnClient(_ context.Context, conn net.PacketConn, _ *xnet.Destination, _ *internet.MaskDialer) (net.PacketConn, error) {
 	plan, err := (zapret2.Selection{UDP: p.ProfileId}).QUIC()
 	if err != nil || plan == nil || conn == nil {
 		return nil, zapret2.ErrProfile
@@ -144,7 +144,7 @@ func (p *SocketProfile) WrapPacketConnClient(conn net.PacketConn, _ *xnet.Destin
 	return &packetConn{PacketConn: conn, plan: plan, ctx: ctx, cancel: cancel}, nil
 }
 
-func (*SocketProfile) WrapPacketConnServer(net.PacketConn, net.Addr, *finalmask.ListenConfig) (net.PacketConn, error) {
+func (*SocketProfile) WrapPacketConnServer(context.Context, net.PacketConn) (net.PacketConn, error) {
 	return nil, errors.New("client-only datagram profile")
 }
 

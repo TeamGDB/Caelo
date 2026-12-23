@@ -15,6 +15,15 @@ of both components and repeats the check inside the packaged DMG; a successful
 notarisation alone does not prove these runtime permissions. See
 [Apple platform checks](../platform/apple/README.md#macos-udp-rights-in-the-released-app).
 
+## Apple runner availability
+
+The Core, Flutter and Package workflows normally use `macos-latest`.
+If GitHub cannot allocate an ARM64 runner, set the repository Actions
+variable `CAELO_MACOS_INTEL` to `true` before starting a new run. Apple jobs
+then use the standard [macOS 26 Intel runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+Remove the override once capacity returns. The signing, notarization and
+TestFlight steps are the same on both hosts.
+
 ## Why any of this
 
 The project signs manually against a named provisioning profile. On a machine

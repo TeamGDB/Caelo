@@ -7,6 +7,7 @@ import 'reachability.dart';
 import 'diagnostics.dart';
 import 'handshake_watchdog.dart';
 import 'service_client.dart';
+import 'split_tunnel.dart';
 import 'tunnel.dart';
 
 /// A [TunnelClient] that drives the privileged service, so the whole machine
@@ -29,6 +30,7 @@ class ServiceTunnelClient implements TunnelClient {
   final _controller = StreamController<TunnelStatus>.broadcast();
 
   TunnelStatus _current = const TunnelStatus.disconnected();
+  bool _split = false;
 
   @override
   TunnelStatus get current => _current;
@@ -43,7 +45,7 @@ class ServiceTunnelClient implements TunnelClient {
     _current = status;
     if (status.phase == TunnelPhase.connected) {
       if (!_watchdog.running) _watchdog.start();
-      if (_reachabilityTimer == null) _watchReachability(true);
+      if (!_split && _reachabilityTimer == null) _watchReachability(true);
     } else {
       _watchdog.stop();
       _watchReachability(false);
@@ -119,6 +121,7 @@ class ServiceTunnelClient implements TunnelClient {
   );
 
   TunnelStatus _statusFrom(Map<String, dynamic> response) {
+    _split = response['split'] == true;
     return TunnelStatus(
       phase: TunnelPhase.connected,
       node: response['endpoint'] as String?,
@@ -147,15 +150,41 @@ class ServiceTunnelClient implements TunnelClient {
         return;
       }
 
-      final up = await ServiceClient.connect(configText);
-      // The handshake said the server is there; this says it carries traffic.
-      if (!await _reachability.check()) {
+      final policy = await SplitStore.instance.connectionPolicy();
+      final up = await ServiceClient.connect(configText, policy: policy);
+      // An ordinary HTTP request can go direct under split routing. In that
+      // case rely on the service's own proof and handshake watchdog.
+      if (up['split'] != true && !await _reachability.check()) {
         Diagnostics.record('connected, and nothing loads');
         await ServiceClient.disconnect().catchError((_) => <String, dynamic>{});
         _emit(const TunnelStatus(phase: TunnelPhase.failed));
         return;
       }
       _emit(_statusFrom(up));
+    } on SplitError {
+      _emit(
+        const TunnelStatus(
+          phase: TunnelPhase.failed,
+          failure: TunnelFailure.splitRoutes,
+        ),
+      );
+    } on ServiceRefused catch (error) {
+      final routes = const {
+        'invalid_split_routes',
+        'invalid_split_list',
+        'split_limit',
+      }.contains(error.message);
+      Diagnostics.record('connect refused', error: error);
+      _emit(
+        TunnelStatus(
+          phase: TunnelPhase.failed,
+          failure: error.message == 'unknown command'
+              ? TunnelFailure.serviceOlderThanApp
+              : routes
+              ? TunnelFailure.splitRoutes
+              : null,
+        ),
+      );
     } on ServiceVersionMismatch catch (error) {
       // Named rather than folded into the failure below, because retrying is
       // useless and the interface has something specific to tell them. Left as

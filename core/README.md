@@ -36,7 +36,7 @@ Pinned versions:
 | Dependency | Version |
 | --- | --- |
 | amneziawg-go | v3.1.20260814 |
-| Xray-core | v26.11.9 (a pseudo-version in `go.mod`; see below) |
+| Xray-core | v26.12.22 (a pseudo-version in `go.mod`; see below) |
 
 ### Protocols
 
@@ -63,14 +63,14 @@ run, for the app's subscription reader. Adding a protocol is a package that impl
 ### Xray-core
 
 `internal/vless` reads a `vless://` link, refuses what it cannot honour with a reason,
-renders Xray's own JSON configuration, and runs it. JSON rather than Xray's protobuf types,
-because the JSON is the configuration language Xray keeps compatible across releases.
+renders Xray's JSON configuration, and runs it. The VLESS outbound uses flat
+settings. Xray 26.12.22 removed the nested `vnext` format.
 Packets reach Xray through its own TUN input: the platform's descriptor on Android and Apple
 platforms, a device Xray creates on Linux and Windows. "The server is there" is bytes coming
 back from it, and a quiet tunnel is asked once when someone wants to know.
 
-Xray tags releases `v26.11.9` but its module path has no `/v26`, so Go cannot take a tag by
-name; the tag's commit is pinned instead. `scripts/update-xray.sh v26.12.1` (from the
+Xray tags releases `v26.12.22` but its module path has no `/v26`, so Go cannot take a tag by
+name; the tag's commit is pinned instead. `scripts/update-xray.sh v26.12.22` (from the
 repository root) resolves the tag, pins it, checks that the linked Xray reports that
 release, updates the attribution tables, and runs the VLESS tests against a real Xray
 server from the same release. The release is what diagnostics show, read from Xray itself.

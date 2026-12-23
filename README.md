@@ -78,6 +78,15 @@ The system VPN still checks its own connection. On iPhone or Android, select an 
 server with a single configuration and press **Connect** with profile
 auto-selection enabled to test the first profile inside the system VPN.
 
+## Split tunneling
+
+In **Settings → Split tunneling**, choose **Add a link** and paste a direct
+HTTPS link to a list. You can also import a file or enter IP addresses and
+CIDR networks manually. Search for an address in the preview to see which
+network contains it. Choose whether listed IPs go directly or through the
+VPN, then enable the rules. Rules are off by default. Changes take effect
+the next time you connect from Caelo. Tunnel DNS keeps its route.
+
 ## Platforms
 
 | Platform | Tunnel | Covers |
@@ -135,7 +144,7 @@ the reason this project exists, so it is the dependency that stays fresh.
 | [`packaging/`](packaging) | Turning a build into something installable. |
 | [`scripts/`](scripts) | One build script per platform. |
 
-Pinned: amneziawg-go `v3.1.20260814`, Xray-core `v26.11.9`.
+Pinned: amneziawg-go `v3.1.20260814`, Xray-core `v26.12.22`.
 
 ## Building
 

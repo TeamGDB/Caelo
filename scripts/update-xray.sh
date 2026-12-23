@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Moves the core to another Xray-core release.
 #
-#   scripts/update-xray.sh v26.11.9
+#   scripts/update-xray.sh v26.12.22
 #
-# Xray tags its releases v26.11.9, but its go.mod has no /v26 suffix, so Go
+# Xray tags its releases v26.12.22, but its go.mod has no /v26 suffix, so Go
 # will not take the tag by name. The tag's commit is resolved here and pinned
 # instead; go.mod then records it as a pseudo-version, and the release it came
 # from is what Xray itself reports at run time (core.Version), which is what
-# diagnostics show. Nothing else in the tree names the version except the
-# attribution table, updated below.
+# diagnostics show. Keep the version tables in the documentation in sync.
 #
 # Then the VLESS tests run against a real Xray server built from the same
 # release, so an update that changes how a link is understood fails here
@@ -17,7 +16,7 @@ set -euo pipefail
 
 TAG="${1:-}"
 if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "usage: $0 vYY.M.D   (an Xray-core release tag, e.g. v26.11.9)" >&2
+  echo "usage: $0 vYY.M.D   (an Xray-core release tag, e.g. v26.12.22)" >&2
   exit 2
 fi
 
@@ -46,7 +45,10 @@ fi
 
 # The attribution table names the release; keep it honest.
 sed -i.bak -E "s#(\| \[Xray-core\]\(https://github.com/XTLS/Xray-core\) \| MPL-2.0 \| )v[0-9.]+#\1$TAG#" ATTRIBUTION.md "$ROOT/ATTRIBUTION.md"
-rm -f ATTRIBUTION.md.bak "$ROOT/ATTRIBUTION.md.bak"
+# В справочниках есть и другие версии, включая версию AmneziaWG.
+sed -i.bak -E "s#(Xray-core \`)v[0-9.]+#\1$TAG#" "$ROOT/README.md" "$ROOT/README.ru.md"
+sed -i.bak -E "s#(\| Xray-core \| )v[0-9.]+#\1$TAG#" README.md
+rm -f ATTRIBUTION.md.bak "$ROOT/ATTRIBUTION.md.bak" README.md.bak "$ROOT/README.md.bak" "$ROOT/README.ru.md.bak"
 
 echo "==> Testing VLESS against a server from the same release"
 go test ./internal/vless/... ./internal/probe/... ./internal/protocol/... ./internal/tunnel/...

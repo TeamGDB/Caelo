@@ -174,6 +174,63 @@ void main() {
   );
 
   test(
+    'Android requires actual device traffic, even with an internal HTTP 200',
+    () async {
+      var n = 0, secondary = 0;
+      var routed = false;
+      final monitor = TunnelHealth(
+        read: () async {
+          final status = snapshot(n, n);
+          final details = (status['diagnostics'] as Map)['counters'] as Map;
+          details['tun_uplink_bytes'] = routed ? n : 0;
+          details['tun_downlink_bytes'] = routed ? n : 0;
+          return status;
+        },
+        requireTunCounters: true,
+        request: (_, _) async {
+          n++;
+          return ok;
+        },
+        secondary: (_) async {
+          secondary++;
+          return timeout;
+        },
+      );
+      addTearDown(monitor.dispose);
+      monitor.watch(true);
+      await monitor.check();
+      expect(monitor.value, TrafficState.unverified);
+      routed = true;
+      await monitor.check();
+      expect(monitor.value, TrafficState.verified);
+      expect(secondary, 2);
+    },
+  );
+
+  test(
+    'a rejected first site can be confirmed by an independent named site',
+    () async {
+      var n = 0;
+      final monitor = TunnelHealth(
+        read: () async => snapshot(n, n, awg: true),
+        request: (address, _) async {
+          expect(address, isFalse);
+          return (stage: 'http', error: 'http_status', http: 403);
+        },
+        secondary: (_) async {
+          n++;
+          return (stage: 'complete', error: null, http: 204);
+        },
+      );
+      addTearDown(monitor.dispose);
+      monitor.watch(true);
+      await monitor.check();
+      expect(monitor.value, TrafficState.verified);
+      expect((await Diagnostics.render()), contains('target=secondary'));
+    },
+  );
+
+  test(
     'OS connected with outbound traffic only records a separate data failure',
     () async {
       var writes = 0, calls = 0;

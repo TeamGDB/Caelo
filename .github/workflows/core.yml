@@ -67,7 +67,7 @@ jobs:
           if-no-files-found: error
 
   apple:
-    runs-on: macos-latest
+    runs-on: ${{ vars.CAELO_MACOS_INTEL == 'true' && 'macos-26-intel' || 'macos-latest' }}
     needs: test
     steps:
       - uses: actions/checkout@v7

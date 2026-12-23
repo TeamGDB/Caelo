@@ -14,27 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/xtls/xray-core/app/stats"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/infra/conf/serial"
-
-	// What the configurations rendered in config.go use, and nothing else.
-	// The JSON loader above already pulls in the configuration types of
-	// everything Xray has; these register the parts that run.
-	_ "github.com/xtls/xray-core/app/dispatcher"
-	_ "github.com/xtls/xray-core/app/log"
-	_ "github.com/xtls/xray-core/app/policy"
-	_ "github.com/xtls/xray-core/app/proxyman/inbound"
-	_ "github.com/xtls/xray-core/app/proxyman/outbound"
-	_ "github.com/xtls/xray-core/app/stats"
-	_ "github.com/xtls/xray-core/proxy/tun"
-	_ "github.com/xtls/xray-core/proxy/vless/outbound"
-	_ "github.com/xtls/xray-core/transport/internet/reality"
-	_ "github.com/xtls/xray-core/transport/internet/splithttp"
-	_ "github.com/xtls/xray-core/transport/internet/tagged/taggedimpl"
-	_ "github.com/xtls/xray-core/transport/internet/tcp"
-	_ "github.com/xtls/xray-core/transport/internet/tls"
 
 	"github.com/TeamGDB/Caelo/core/internal/diag"
 	"github.com/TeamGDB/Caelo/core/internal/protocol"
@@ -93,7 +76,7 @@ func start(link *Link, opts options) (*instance, error) {
 	}
 
 	in := &instance{xray: xray, stop: make(chan struct{}), peer: observer}
-	if manager, ok := xray.GetFeature(stats.ManagerType()).(stats.Manager); ok {
+	if manager := xray.Stats; manager != nil {
 		in.uplink = manager.GetCounter("outbound>>>" + outboundTag + ">>>traffic>>>uplink")
 		in.downlink = manager.GetCounter("outbound>>>" + outboundTag + ">>>traffic>>>downlink")
 		if opts.tun != nil {

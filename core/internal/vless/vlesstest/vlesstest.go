@@ -29,18 +29,6 @@ import (
 
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf/serial"
-
-	_ "github.com/xtls/xray-core/app/dispatcher"
-	_ "github.com/xtls/xray-core/app/proxyman/inbound"
-	_ "github.com/xtls/xray-core/app/proxyman/outbound"
-	_ "github.com/xtls/xray-core/app/router"
-	_ "github.com/xtls/xray-core/proxy/blackhole"
-	_ "github.com/xtls/xray-core/proxy/freedom"
-	_ "github.com/xtls/xray-core/proxy/vless/inbound"
-	_ "github.com/xtls/xray-core/transport/internet/reality"
-	_ "github.com/xtls/xray-core/transport/internet/splithttp"
-	_ "github.com/xtls/xray-core/transport/internet/tcp"
-	_ "github.com/xtls/xray-core/transport/internet/tls"
 )
 
 // UUID is the one user every test server knows.
@@ -212,7 +200,7 @@ func StartWith(t testing.TB, variant Variant, opts Options) *Server {
 }
 
 func freedom(target string, redirect bool) map[string]any {
-	settings := map[string]any{"finalRules": []any{map[string]any{"action": "allow", "ip": []string{"127.0.0.1/32", "::1/128"}}}}
+	settings := map[string]any{"firewall": []any{map[string]any{"action": "allow", "ip": []string{"127.0.0.1/32", "::1/128"}}}}
 	if redirect {
 		settings["redirect"] = target
 	}

@@ -8,7 +8,7 @@ final class DiagnosticsTests: XCTestCase {
         func sample(_ time: Double, _ tx: Int, _ rx: Int, sockets: Int = 1, session: Int = 1) -> String? {
             let counters: [String: Any] = [
                 "tun_uplink_bytes": tx, "tun_downlink_bytes": rx,
-                "peer_tcp_attempts": sockets, "peer_closed": sockets - 1,
+                "peer_tcp_connected": sockets, "peer_closed": sockets - 1,
                 "peer_eof": sockets - 1, "peer_tx_bytes": tx * 2,
                 "peer_rx_bytes": rx * 2, "server_name": "secret.invalid"
             ]
@@ -23,7 +23,7 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertNil(sample(8, 130, 100))
         XCTAssertTrue(sample(10, 140, 180)?.contains("signal=rx_returned") == true)
         let socket = sample(12, 150, 200, sockets: 2)
-        XCTAssertTrue(socket?.contains("signal=socket dial=1 failed=0 closed=1 eof=1") == true)
+        XCTAssertTrue(socket?.contains("signal=socket connected=1 closed=1 eof=1") == true)
         XCTAssertFalse(socket?.contains("secret") == true)
         XCTAssertNil(sample(14, 1, 0, session: 2))
         XCTAssertNil(sample(16, 2, 0, session: 2))

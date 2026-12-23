@@ -30,7 +30,7 @@ func (c *memoryConn) Close() error { return nil }
 func TestSocketWriteBoundaries(t *testing.T) {
 	raw := new(memoryConn)
 	plan := SocketProfile{ProfileId: "tcp-resume"}
-	conn, err := plan.WrapConnClient(raw, nil, nil)
+	conn, err := plan.WrapConnClient(t.Context(), raw, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestSocketWriteBoundaries(t *testing.T) {
 func TestSocketShortWriteAndConcurrency(t *testing.T) {
 	plan := SocketProfile{ProfileId: "tcp-series"}
 	dest := &memoryConn{short: true}
-	conn, err := plan.WrapConnClient(dest, nil, nil)
+	conn, err := plan.WrapConnClient(t.Context(), dest, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestSocketShortWriteAndConcurrency(t *testing.T) {
 	}
 	_ = conn.Close()
 	raw := new(memoryConn)
-	conn, err = plan.WrapConnClient(raw, nil, nil)
+	conn, err = plan.WrapConnClient(t.Context(), raw, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func (c *memoryPacketConn) WriteTo(p []byte, _ net.Addr) (int, error) {
 func TestH3OnlyPrependsOnce(t *testing.T) {
 	raw := new(memoryPacketConn)
 	cfg := SocketProfile{ProfileId: "quic-sized"}
-	conn, err := cfg.WrapPacketConnClient(raw, nil, nil)
+	conn, err := cfg.WrapPacketConnClient(t.Context(), raw, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -236,15 +236,41 @@ abstract final class CoreLibrary {
   /// Synchronous: it only reads text, and a subscription refresh calls it once
   /// per node.
   static Map<String, dynamic> validate(String configText) {
+    return _unary('caelo_validate', configText);
+  }
+
+  static Future<List<String>> importSplitList(String path) => Isolate.run(() {
+    final result = _unary('caelo_split_import', path);
+    return (result['prefixes'] as List).cast<String>().toList();
+  });
+
+  static Future<Map<String, dynamic>> splitRoutes({
+    required Map<String, dynamic> policy,
+    required Map<String, dynamic> description,
+    required bool exclusions,
+  }) => Isolate.run(
+    () => _unary(
+      'caelo_split_routes',
+      jsonEncode({
+        'policy': policy,
+        'allowed_ips': description['allowed_ips'],
+        'addresses': description['addresses'],
+        'dns': description['dns'],
+        'exclusions': exclusions,
+      }),
+    ),
+  );
+
+  static Map<String, dynamic> _unary(String symbol, String configText) {
     final library = _open();
     final config = configText.toNativeUtf8();
     try {
       return _require(
         _consume(
           library,
-          library.lookupFunction<_ConnectNative, _ConnectNative>(
-            'caelo_validate',
-          )(config),
+          library.lookupFunction<_ConnectNative, _ConnectNative>(symbol)(
+            config,
+          ),
         ),
       );
     } finally {
@@ -581,15 +607,21 @@ abstract final class CoreLibrary {
   }
 
   /// What the hosted tunnel reports, including `handshake_unix`.
-  static Future<Map<String, dynamic>> statusFd() {
+  static Future<Map<String, dynamic>> statusFd() =>
+      _readHosted('caelo_status_fd');
+
+  static Future<Map<String, dynamic>> diagnosticsFd() =>
+      _readHosted('caelo_diagnostics_fd');
+  static Future<Map<String, dynamic>> checkProxyFd() =>
+      _readHosted('caelo_check_proxy_fd');
+
+  static Future<Map<String, dynamic>> _readHosted(String symbol) {
     return Isolate.run(() {
       final library = _open();
       return _require(
         _consume(
           library,
-          library.lookupFunction<_StringNative, _StringNative>(
-            'caelo_status_fd',
-          )(),
+          library.lookupFunction<_StringNative, _StringNative>(symbol)(),
         ),
       );
     });

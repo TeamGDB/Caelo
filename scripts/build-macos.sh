@@ -60,7 +60,11 @@ APP="$APP_ROOT/build/macos/Build/Products/$BUILD_DIR/Caelo.app"
 # system extension with the app's entitlements. Its own are different, and it
 # would stop loading.
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
-if [[ -d "$SPARKLE" ]]; then
+# На Intel тестовая сборка без подписи может не иметь даже ad-hoc подписи.
+# В таком случае codesign -d завершает скрипт до проверки IDENTITY.
+if [[ "$MODE" == debug && "${FLUTTER_XCODE_CODE_SIGNING_ALLOWED:-}" == NO ]]; then
+  echo "==> Skipping Sparkle signing for an explicitly unsigned debug build"
+elif [[ -d "$SPARKLE" ]]; then
   IDENTITY="$(codesign -dvvv "$APP" 2>&1 |
     sed -n 's/^Authority=\(Developer ID Application:.*\)$/\1/p' | head -1)"
 

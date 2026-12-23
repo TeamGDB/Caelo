@@ -38,10 +38,8 @@ type options struct {
 
 // xrayConfig renders what Xray is to run, in its own JSON format.
 //
-// JSON rather than Xray's protobuf types: the JSON is Xray's published
-// configuration language, which it keeps compatible across releases, and the
-// protobuf types are its internals, which it does not. Writing the first is
-// what keeps updating Xray a version bump.
+// Плоские настройки VLESS поддерживаются всеми целевыми версиями.
+// Вложенный vnext с 26.12.22 уже не принимается.
 func xrayConfig(link *Link, opts options) ([]byte, error) {
 	address := link.Host
 	if opts.address != "" {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/TeamGDB/Caelo/core/internal/protocol"
+	"github.com/TeamGDB/Caelo/core/internal/split"
 	"github.com/TeamGDB/Caelo/core/internal/system"
 )
 
@@ -21,7 +22,7 @@ const AliveTimeout = 15 * time.Second
 
 // startRegistered brings up a node of a registered protocol and points the
 // machine at it. Called with c.mu held and nothing up.
-func (c *Controller) startRegistered(node protocol.Config) (*Status, error) {
+func (c *Controller) startRegistered(node protocol.Config, policy *split.Policy) (*Status, error) {
 	if !registeredSupported {
 		return nil, errors.New("this protocol runs through the system extension on this platform, not this tool")
 	}
@@ -77,6 +78,10 @@ func (c *Controller) startRegistered(node protocol.Config) (*Status, error) {
 		EndpointHost: endpointHost,
 		DNS:          description.DNS,
 	}
+	if err := network.SetSplit(policy, description.AllowedIPs); err != nil {
+		tunnel.Close()
+		return nil, err
+	}
 	if err := system.Apply(state, network); err != nil {
 		_ = system.Restore(state, network)
 		tunnel.Close()
@@ -96,6 +101,7 @@ func (c *Controller) startRegistered(node protocol.Config) (*Status, error) {
 	c.state = state
 	c.network = network
 	c.status = Status{
+		Split:     policy != nil,
 		Up:        true,
 		Interface: name,
 		Endpoint:  description.Endpoint,

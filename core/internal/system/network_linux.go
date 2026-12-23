@@ -137,9 +137,15 @@ func Apply(state *State, cfg Config) error {
 		return fmt.Errorf("pinning the endpoint route: %w", err)
 	}
 
-	for _, half := range defaultHalves {
-		if _, err := run("ip", "route", "add", half, "dev", cfg.Interface); err != nil {
-			return fmt.Errorf("routing %s into the tunnel: %w", half, err)
+	if len(cfg.routes) > 0 {
+		if err := routeBatch(cfg, "add"); err != nil {
+			return err
+		}
+	} else {
+		for _, half := range defaultHalves {
+			if _, err := run("ip", "route", "add", half, "dev", cfg.Interface); err != nil {
+				return fmt.Errorf("routing %s into the tunnel: %w", half, err)
+			}
 		}
 	}
 
@@ -170,6 +176,28 @@ var (
 	defaultHalves = []string{"0.0.0.0/1", "128.0.0.0/1"}
 	v6Halves      = []string{"::/1", "8000::/1"}
 )
+
+// A complement can contain thousands of prefixes. Use one ip process and
+// only canonical numeric routes and the local tunnel device as arguments.
+func routeBatch(cfg Config, action string) error {
+	if cfg.Interface == "" || strings.ContainsAny(cfg.Interface, " \t\r\n\\#") {
+		return fmt.Errorf("invalid tunnel interface")
+	}
+	var batch strings.Builder
+	for _, p := range cfg.routes {
+		fmt.Fprintf(&batch, "route %s %s dev %s\n", action, p, cfg.Interface)
+	}
+	args := []string{"-4", "-batch", "-"}
+	if action == "del" {
+		args = append([]string{"-force"}, args...)
+	}
+	cmd := exec.Command("ip", args...)
+	cmd.Stdin = strings.NewReader(batch.String())
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("setting split routes: %w", err)
+	}
+	return nil
+}
 
 func applyDNS(state *State, cfg Config) error {
 	if state.Resolved {
@@ -228,8 +256,12 @@ func Restore(state *State, cfg Config) error {
 		note(what, err)
 	}
 
-	for _, half := range defaultHalves {
-		attempt("removing route "+half, "ip", "route", "del", half, "dev", cfg.Interface)
+	if len(cfg.routes) > 0 {
+		note("removing split routes", routeBatch(cfg, "del"))
+	} else {
+		for _, half := range defaultHalves {
+			attempt("removing route "+half, "ip", "route", "del", half, "dev", cfg.Interface)
+		}
 	}
 	attempt("removing the endpoint route", "ip", "route", "del", cfg.EndpointHost+"/32")
 

@@ -44,7 +44,7 @@ class _Catalog extends FakeServerCatalog implements MaskingCatalog {
   }) {
     if (exact != null) exactTests.add(exact.id);
     final used = exact ?? profile;
-    if (used != null && search == MaskSearch.full) {
+    if (used != null && (search == MaskSearch.full || exact != null)) {
       onAttempt?.call((
         profile: used,
         number: exact == null ? 2 : 1,
@@ -113,6 +113,39 @@ void main() {
     SettingsStore.forgetCache();
     await directory.delete(recursive: true);
   });
+
+  test(
+    'only automatic servers with automatic masks can retry a different profile',
+    () async {
+      final server = servers.servers.first;
+      final profiles = (await MaskProfile.load())
+          .where((p) => p.transport == MaskTransport.udp)
+          .toList();
+      servers.active = server;
+      servers.activeMask = (
+        profile: profiles.first,
+        number: 1,
+        total: 1,
+        checks: 1,
+      );
+      await SettingsStore.setMasking(
+        const MaskSelection(enabled: true, automatic: true),
+      );
+      expect(await servers.prepareAlternative(server.id, () => false), isNull);
+      servers.selected = null;
+      await SettingsStore.setMasking(const MaskSelection(enabled: true));
+      expect(await servers.prepareAlternative(server.id, () => false), isNull);
+      expect(catalog.exactTests, isEmpty);
+      await SettingsStore.setMasking(
+        const MaskSelection(enabled: true, automatic: true),
+      );
+      final pick = await servers.prepareAlternative(server.id, () => false);
+      expect(pick?.id, server.id);
+      expect(pick?.retryable, isTrue);
+      expect(catalog.exactTests, [profiles[1].id]);
+      expect(servers.activeMask?.profile?.id, profiles[1].id);
+    },
+  );
 
   test(
     'only runtime copies change across imported and subscription nodes',

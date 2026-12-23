@@ -71,6 +71,8 @@ subscriptions.json
 configs.json
 device.json
 mask-picks.json
+split-tunnel.json
+split-tunnel.json.tmp
 caelo-log.txt
 diagnostic.log
 tunnel.log

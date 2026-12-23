@@ -792,7 +792,7 @@ void main() {
         expect(tester.widget<PowerButton>(power).phase, TunnelPhase.connected);
         expect(tester.getCenter(power), center);
         expect(find.text('Подключено'), findsOneWidget);
-        expect(find.text('Проверка…'), findsNothing);
+        expect(find.text('Проверяем интернет'), findsNothing);
         expect(client.calls, isEmpty);
       }
 
@@ -800,7 +800,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       expect(
-        find.textContaining('проверочные адреса не ответили'),
+        find.textContaining('Проверки через VPN не прошли'),
         findsOneWidget,
       );
       expectActive();
@@ -810,10 +810,7 @@ void main() {
       await tester.pump(const Duration(seconds: 13));
       await tester.pump();
       expect(monitor.value, TrafficState.verified);
-      expect(
-        find.textContaining('проверочные адреса не ответили'),
-        findsNothing,
-      );
+      expect(find.textContaining('Проверки через VPN не прошли'), findsNothing);
       expectActive();
       controller.foreground = false;
       await tester.pump();

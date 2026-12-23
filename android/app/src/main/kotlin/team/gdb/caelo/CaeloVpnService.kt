@@ -6,11 +6,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.InetAddresses
+import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
 import android.os.Binder
 import android.os.IBinder
-import android.os.ParcelFileDescriptor
 import android.util.Log
 
 /**
@@ -29,6 +30,9 @@ import android.util.Log
 class CaeloVpnService : VpnService() {
 
     companion object {
+        init {
+            System.loadLibrary("caelo")
+        }
         private const val TAG = "CaeloVpnService"
         private const val CHANNEL_ID = "caelo.tunnel"
         private const val NOTIFICATION_ID = 1
@@ -49,7 +53,11 @@ class CaeloVpnService : VpnService() {
         fun current(): CaeloVpnService? = instance
     }
 
-    private var descriptor: ParcelFileDescriptor? = null
+    @Volatile private var generation = 0L
+    val session get() = generation
+    @Volatile var split = false
+        private set
+    private external fun registerProtector(active: Boolean): Boolean
 
     /** Handed to whoever binds, so the activity can drive this directly. */
     inner class LocalBinder : Binder() {
@@ -93,13 +101,13 @@ class CaeloVpnService : VpnService() {
      * would shut a descriptor the core is still reading.
      */
     fun establish(
+        attempt: Long,
         addresses: List<String>,
         routes: List<String>,
+        excluded: List<String>,
         dns: List<String>,
         mtu: Int,
     ): Int {
-        teardown()
-
         // Blocking mode is left alone. The core switches the descriptor to
         // non-blocking itself when it adopts it, and setting it from both sides
         // only creates a disagreement to debug later.
@@ -121,16 +129,18 @@ class CaeloVpnService : VpnService() {
             builder.addRoute(host, prefix)
         }
 
-        for (server in dns) {
-            builder.addDnsServer(server)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            for (route in excluded) {
+                val (host, prefix) = splitPrefix(route, default = 0)
+                builder.excludeRoute(IpPrefix(InetAddresses.parseNumericAddress(host), prefix))
+            }
+        } else {
+            // Older versions get the already subtracted routes from the core.
+            check(excluded.isEmpty())
         }
 
-        // Caelo must not tunnel its own traffic. Without this the app's own
-        // requests would be routed into the tunnel it is trying to establish.
-        try {
-            builder.addDisallowedApplication(packageName)
-        } catch (error: Exception) {
-            Log.w(TAG, "could not exclude Caelo from its own tunnel", error)
+        for (server in dns) {
+            builder.addDnsServer(server)
         }
 
         builder.setConfigureIntent(
@@ -142,19 +152,20 @@ class CaeloVpnService : VpnService() {
             )
         )
 
+        check(generation == attempt)
         val established = builder.establish()
             ?: throw IllegalStateException("the system refused to establish the tunnel")
 
-        descriptor = established
-        running = true
-
-        val fd = established.detachFd()
-        descriptor = null
-        return fd
+        // Revocation may race the system call for a large routing table.
+        return established.use {
+            synchronized(this) {
+                check(generation == attempt)
+                val fd = it.detachFd()
+                running = true
+                fd
+            }
+        }
     }
-
-    /** Excludes a socket from the tunnel's own routing. */
-    fun protectSocket(fd: Int): Boolean = fd >= 0 && protect(fd)
 
     /**
      * Called when the system takes the tunnel away — another VPN started, or
@@ -170,14 +181,23 @@ class CaeloVpnService : VpnService() {
 
     override fun onDestroy() {
         teardown()
+        registerProtector(false)
         instance = null
         super.onDestroy()
     }
 
+    @Synchronized
+    fun beginAttempt(useSplit: Boolean): Long {
+        check(registerProtector(true))
+        teardown()
+        split = useSplit
+        return generation
+    }
+
+    @Synchronized
     private fun teardown() {
+        generation++
         running = false
-        descriptor?.close()
-        descriptor = null
     }
 
     private fun notification(): Notification {

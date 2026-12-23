@@ -4,12 +4,14 @@ import 'package:flutter/foundation.dart';
 
 import 'package:flutter/services.dart';
 
-import 'access_network.dart';
 import 'config_store.dart';
 import 'diagnostics.dart';
 import 'handshake_watchdog.dart';
+import 'node_chooser.dart';
 import 'ffi/core_library.dart';
+import 'split_tunnel.dart';
 import 'tunnel.dart';
+import 'tunnel_health.dart';
 
 /// A [TunnelClient] that routes the whole device through the tunnel.
 ///
@@ -28,6 +30,42 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
   }
 
   static const _channel = MethodChannel('team.gdb.caelo/vpn');
+
+  static TunnelHealth deviceHealth() => TunnelHealth(
+    read: () async {
+      final status = await CoreLibrary.diagnosticsFd();
+      if (await _channel.invokeMethod<bool>('splitActive') == true) {
+        status['full_ipv4'] = false;
+      }
+      return status;
+    },
+    checkProxy: CoreLibrary.checkProxyFd,
+    request: (byAddress, _) =>
+        _check(byAddress ? TunnelHealth.addressTarget : NodeChooser.probeUrl),
+    secondary: (_) => _check(TunnelHealth.secondaryTarget),
+    requireTunCounters: true,
+    periodic: true,
+  );
+
+  static Future<TrafficReply> _check(String url) async {
+    try {
+      final response = await _channel
+          .invokeMapMethod<String, dynamic>('trafficCheck', url)
+          .timeout(const Duration(seconds: 8));
+      if (response != null) {
+        return (
+          stage: response['stage'] as String,
+          error: response['error'] as String?,
+          http: response['http'] as int?,
+        );
+      }
+    } on TimeoutException {
+      return (stage: 'request', error: 'timeout', http: null);
+    } on Object {
+      // Do not export native exceptions, which may contain a destination.
+    }
+    return (stage: 'vpn', error: 'unavailable', http: null);
+  }
 
   /// How long a freshly raised tunnel has to reach its server.
   static const handshakeTimeout = Duration(seconds: 10);
@@ -119,6 +157,7 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
     final generation = ++_generation;
     bool cancelled() => generation != _generation;
     var proofFailed = false;
+    var applyingRoutes = false;
     _emit(const TunnelStatus(phase: TunnelPhase.connecting));
     Diagnostics.record('connect requested');
 
@@ -145,6 +184,25 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
 
       final description = await CoreLibrary.describe(configText);
       if (cancelled()) return;
+      applyingRoutes = true;
+      final policy = await SplitStore.instance.connectionPolicy();
+      if (cancelled()) return;
+      applyingRoutes = policy != null;
+      final plan = policy == null
+          ? null
+          : await CoreLibrary.splitRoutes(
+              policy: policy,
+              description: description,
+              exclusions:
+                  await _channel.invokeMethod<bool>('canExcludeRoutes') == true,
+            );
+      if (cancelled()) return;
+      if (plan != null) {
+        Diagnostics.event('split_routes', {
+          'included': (plan['included'] as List).length,
+          'excluded': (plan['excluded'] as List?)?.length ?? 0,
+        });
+      }
       Diagnostics.tunnelStart(configText);
       final protocol = TunnelProtocol.fromCore(description);
       Diagnostics.record(
@@ -156,7 +214,12 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
         final fd = await _channel.invokeMethod<int>('establish', {
           'addresses':
               (description['addresses'] as List?)?.cast<String>() ?? [],
-          'routes': (description['allowed_ips'] as List?)?.cast<String>() ?? [],
+          'routes':
+              ((plan?['included'] ?? description['allowed_ips']) as List?)
+                  ?.cast<String>() ??
+              [],
+          if (plan != null)
+            'excluded': (plan['excluded'] as List?)?.cast<String>() ?? [],
           'dns': (description['dns'] as List?)?.cast<String>() ?? [],
           'mtu': description['mtu'] as int? ?? 1420,
         });
@@ -164,6 +227,7 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
           throw StateError('the system did not provide a tunnel descriptor');
         }
 
+        applyingRoutes = false;
         Diagnostics.record('system provided tun descriptor $fd');
         await CoreLibrary.connectFd(fd, configText);
         Diagnostics.record('core adopted the descriptor');
@@ -175,22 +239,6 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
         _attaching = null;
       }
       if (cancelled()) return;
-
-      // Belt to the braces of excluding this app from its own routes, and
-      // advisory for the same reason: a device that refuses it still has a
-      // working tunnel. Letting it fail the connection is what made every
-      // failure here look identical.
-      try {
-        await _channel.invokeMethod<int>(
-          'protect',
-          await CoreLibrary.socketFds(),
-        );
-      } on Object catch (error) {
-        Diagnostics.record(
-          'could not protect the tunnel sockets',
-          error: error,
-        );
-      }
 
       // The descriptor being adopted says nothing about the far end. Only a
       // completed handshake does, and a tunnel that never completes one must
@@ -234,14 +282,15 @@ class AndroidTunnelClient implements TunnelClient, LiveProfileClient {
       await _release();
       if (cancelled()) return;
       await _channel.invokeMethod<void>('stop').catchError((_) {});
-      if (!cancelled() && proofFailed && profile != null) {
-        await NetworkMonitor.instance.settleAfterVpnStop();
-      }
       if (cancelled()) return;
       _emit(
         TunnelStatus(
           phase: TunnelPhase.failed,
-          failure: proofFailed ? TunnelFailure.startupUnconfirmed : null,
+          failure: applyingRoutes
+              ? TunnelFailure.splitRoutes
+              : proofFailed
+              ? TunnelFailure.startupUnconfirmed
+              : null,
         ),
       );
     }

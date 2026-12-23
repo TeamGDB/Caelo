@@ -8,7 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.EventChannel
 
-/** Caelo excludes itself from VPN routing. Follow the app's default path. */
+/** Follow the underlying Wi-Fi/mobile transports of the default network. */
 class AccessNetworkStream(context: Context) : EventChannel.StreamHandler {
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())
