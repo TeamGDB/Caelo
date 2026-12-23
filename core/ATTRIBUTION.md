@@ -13,7 +13,7 @@ Consumed as published. Nothing below is copied into this tree.
 | [amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) | MIT | v3.1.20260814 | The AmneziaWG implementation, including the obfuscation layer and the gVisor netstack device. |
 | [wireguard-go](https://git.zx2c4.com/wireguard-go/) | MIT | via `amneziawg-go` | Upstream of the above; its copyright notices travel with that dependency. |
 | [Xray-core](https://github.com/XTLS/Xray-core) | MPL-2.0 | v26.12.22 | VLESS: REALITY, TLS, Vision, XHTTP, uTLS fingerprints, and the TUN input the tunnels run on. Imported as published, never copied; its own dependencies (among them [uTLS](https://github.com/refraction-networking/utls), BSD-3-Clause) travel with it. `scripts/update-xray.sh <tag>` moves it to another release. |
-| [gVisor](https://github.com/google/gvisor) | Apache-2.0 | via `amneziawg-go` and Xray-core | Userspace network stack. |
+| [gVisor](https://github.com/google/gvisor) | Apache-2.0 | [ffb2f097392e](https://github.com/google/gvisor/commit/ffb2f097392e) | Userspace network stack shared by AmneziaWG and Xray-core. Includes the ARM64 race detector fix. |
 | [wireguard-windows](https://git.zx2c4.com/wireguard-windows/) | MIT | v1.0.1 | Only `tunnel/winipcfg`: addresses, routes, MTU and DNS on a Windows adapter through the IP Helper API. Used so that none of that is done by parsing the output of `netsh`, which prints in the machine's own language. |
 | [go-winio](https://github.com/Microsoft/go-winio) | MIT | v0.6.2 | Named pipes on Windows, with a security descriptor. The pipe is what decides who may drive the tunnel there. |
 | [GopherLua](https://github.com/yuin/gopher-lua) | MIT | v1.1.2 | Embedded Lua interpreter for shared datagram and stream profiles. |
