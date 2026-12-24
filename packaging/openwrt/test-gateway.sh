@@ -13,6 +13,14 @@ ip route add default via 192.0.2.254
 mkdir -p /tmp/resolv.conf.d
 echo 'nameserver 192.0.2.53' > /tmp/resolv.conf.d/resolv.conf.auto
 r=/etc/caelo-router
+# Профиль wg в Ubuntu разрешает чтение ключей в /etc/wireguard.
+# Размещаем только временные данные стенда в штатном каталоге.
+umask 077
+mkdir -p /etc/wireguard/caelo-router "$r"
+for key in client server; do
+    wg genkey >"/etc/wireguard/caelo-router/$key"
+    ln -s "/etc/wireguard/caelo-router/$key" "$r/$key"
+done
 net() { ip netns exec caelo-router "$@"; }
 sha256sum /etc/resolv.conf >/tmp/resolv.before
 mkdir -p /usr/share/nftables.d/chain-pre/forward
@@ -71,8 +79,8 @@ net grep -qx 'nameserver 192.0.2.53' /etc/resolv.conf
 sha256sum "$r/local.conf" >/tmp/wg.before
 stage=local-wg
 ip link add localtest type wireguard
-grep -vE '^(Address|MTU)' "$r/local.conf" > /tmp/wg
-wg setconf localtest /tmp/wg
+grep -vE '^(Address|MTU)' "$r/local.conf" > /etc/wireguard/fixture.conf
+wg setconf localtest /etc/wireguard/fixture.conf
 ip addr add 10.77.42.2/30 dev localtest
 ip link set localtest up
 ping -q -c 1 -W 2 10.77.42.1
@@ -122,7 +130,7 @@ if iptables-save | grep -q caelo-host; then exit 1; fi
 stage=recovery
 /test/gateway up
 sha256sum -c /tmp/wg.before
-wg setconf localtest /tmp/wg
+wg setconf localtest /etc/wireguard/fixture.conf
 ping -q -c 1 -W 2 10.77.42.1 || { sleep 6; ping -q -c 1 -W 2 10.77.42.1; }
 /test/gateway down
 [ ! -e "$include" ]

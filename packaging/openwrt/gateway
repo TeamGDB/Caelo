@@ -163,8 +163,7 @@ up() {
     nsrun ip link set "$guest" up
     nsrun ip route add default via "$local_ip" dev "$guest"
     nsrun ip link add caelo-in type wireguard
-    # Ключ открывает владелец закрытого каталога до перехода в netns.
-    nsrun wg set caelo-in private-key /dev/stdin listen-port 51871 peer "$(wg pubkey < "$dir/client")" allowed-ips 10.77.42.2/32 < "$dir/server"
+    nsrun wg set caelo-in private-key "$dir/server" listen-port 51871 peer "$(wg pubkey < "$dir/client")" allowed-ips 10.77.42.2/32
     nsrun ip addr add 10.77.42.1/30 dev caelo-in
     # Внутренний клиент видит только туннель. При обрыве запрет пересылки остаётся.
     nsrun iptables -P FORWARD DROP
