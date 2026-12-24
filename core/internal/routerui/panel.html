@@ -77,6 +77,13 @@
     <p id="speedHint" class="hint"></p>
     <div id="serverList"></div>
   </section></div>
+  <div class="page" hidden id="devices">
+   <section class="card">
+    <h3><span data-en="Local WireGuard">Локальный WireGuard</span><button class="text" id="reloadDevices" data-en="Refresh">Обновить</button></h3>
+    <p id="deviceHint" role="status"></p><div id="deviceList"></div>
+    <p class="hint" data-en="Only selected clients use this tunnel. To change the final device, add another first. Existing connections may need to reconnect.">Только выбранные устройства используют этот туннель. Чтобы заменить последнее устройство, сначала добавьте другое. Открытые соединения может потребоваться восстановить.</p>
+   </section>
+  </div>
   <div class="page pair" id="profiles" hidden>
     <section class="card"><h3 data-en="Subscriptions">Подписки</h3>
      <label><span data-en="Subscription URL">Ссылка подписки</span><input id="url" type="password" autocomplete="off" placeholder="https://"></label>

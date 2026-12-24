@@ -24,7 +24,9 @@ const data={
  {id:"c",name:"Амстердам",kind:"VLESS · XHTTP",country:"NL",probe:54},
  {id:"d",name:"Варшава",kind:"AmneziaWG",country:"PL",probe:58}],
  updates:{version:"0.3.20 (35)",enabled:true,online:true,note:"Новых сборок нет"},
- mask:{enabled:true,auto:true,stable:false,udp:"udplen-jumbo-late",tcp:"tcp-split"},profiles: ${JSON.stringify(profiles)},
+ mask:{enabled:true,auto:true,stable:false,udp:"udplen-jumbo-late",tcp:"tcp-split"},profiles: ${JSON.stringify(
+   profiles
+ )},
  logging:true,events:["Проверка соединения пройдена","Туннель запущен · AmneziaWG"],traffic:{down:13002342,up:1410234,rx:2512212127,tx:124241205}
 };
 const series=[5,7,5,8,7,4,5,4,7,6,9,13,9,11,7,8,5,8,9,8,11,17,12,16,10,7,8,5,9,6,12];
@@ -34,7 +36,12 @@ samples=series.slice(0,30).map((_,i)=>wave(i));
 el("demo").hidden=false;
 el("demo").textContent="Демо · тестовые данные";
 for(const k of ["url","custom","qrButton","choose","import","add","pick","forget"]){el(k).hidden=true}
+const devList={kill:true,revision:"demo",clients:[
+  {mac:"02:00:00:00:01:01",ip:"192.0.2.10",online:true,selected:true,current:true,name:"Планшет"},
+  {mac:"02:00:00:00:01:02",ip:"192.0.2.14",online:true,selected:false,name:"Гостиная"},
+  {mac:"02:00:00:00:01:03",ip:"192.0.2.15",online:true,selected:false,name:"Ноутбук"}]};
 window.fetch=async(_,options)=>{
+ if(_==="/devices"){const v=JSON.parse(options.body);if(v.mac)devList.clients.find(c=>c.mac===v.mac).selected=v.selected;return {ok:true,json:async()=>structuredClone(devList)}}
  const {action:a,value:v,check:c}=JSON.parse(options.body);
  const s=data;
  if(a==="on"||a==="off"){s.up=s.wanted=a==="on";s.since=s.up?now:0;s.activeId=s.up?s.selected:"";s.active="";}
@@ -64,9 +71,12 @@ writeFileSync(
   "core/build/checks/Caelo-Router.html",
   asset("panel.html")
     .replace("/*PANEL_CSS*/", () => css)
-    .replace("/*PANEL_JS*/", () => asset("panel.js") + "\n" + mock)
+    .replace(
+      "/*PANEL_JS*/",
+      () => asset("panel.js").replace("const showDevices = lan;", "const showDevices = true;") + "\n" + mock
+    )
     .replace(
       "<head>",
-      `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">`,
-    ),
+      `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">`
+    )
 );

@@ -28,6 +28,7 @@ const upstream = "127.0.0.1:8792"
 const target = "http://169.254.217.2:8792"
 
 type bridge struct {
+	devices      policyManager
 	starting     sync.Mutex
 	checkService bool
 	host         string
@@ -133,6 +134,12 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(204)
+	case "/devices":
+		if !b.auth.valid(r) {
+			w.WriteHeader(401)
+			return
+		}
+		b.devices.serve(w, r, ip)
 	case "/api":
 		if !b.auth.valid(r) {
 			w.WriteHeader(401)
@@ -183,7 +190,7 @@ func serve() error {
 	if e != nil {
 		return e
 	}
-	b := &bridge{checkService: true,
+	b := &bridge{checkService: true, devices: policyManager{path: "/etc/config/route_policy", run: runPolicy},
 		host: net.JoinHostPort(p.Addr().String(), "8792"), subnet: p.Masked(), auth: auth,
 		token: func() (string, error) {
 			raw, err := os.ReadFile("/etc/caelo-router/panel.token")

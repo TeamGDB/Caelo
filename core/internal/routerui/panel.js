@@ -6,6 +6,7 @@ const paths = {
   settings:
     "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8M10 2h4l.6 2.4 2 .9 2.4-1.1 2.4 3.2-1.7 2 .4 2.6 2 1.5-1.3 4-2.7-.1-1.7 1.6-.4 2.5h-8L7.5 19l-1.7-1.6-2.7.1-1.3-4L4 12l.4-2.6-1.7-2 2.4-3.2 2.4 1.1 2-.9z",
   file: "M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h4",
+  devices: "M3 4h13v13H3z M9 17v3 M6 20h6 M15 9h6v12h-6z M17.5 18h1",
   routes: "M12 2 2 7l10 5 10-5z M2 12l10 5 10-5 M2 17l10 5 10-5",
   mask: "M12 2 3 6v6q0 6 9 10 9-4 9-10V6z M8 12l3 3 5-6",
   diag: "M2 12h5l3-9 4 18 3-9h5",
@@ -30,7 +31,7 @@ const icon = (k) =>
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
 const nav = [
   ["home", "home", "Обзор", "Overview"],
@@ -42,6 +43,8 @@ const nav = [
   ["settings", "settings", "Настройки", "Settings"],
 ];
 const lan = location.protocol === "https:";
+const showDevices = lan;
+if (showDevices) nav.splice(4, 0, ["devices", "devices", "Устройства", "Devices"]);
 let code = "",
   busy = false,
   last,
@@ -65,6 +68,7 @@ function page(id) {
   for (const btn of el("nav").children) btn.classList.toggle("current", btn.dataset.page === id);
   text("pageTitle", nav.find((n) => n[0] === id)[english ? 3 : 2]);
   el("locked").hidden = !last?.wanted || !["routes", "mask", "profiles", "servers"].includes(current);
+  if (id === "devices") void devices();
   window.scrollTo(0, 0);
 }
 function language(s) {
@@ -77,7 +81,7 @@ function language(s) {
   el("nav").innerHTML = nav
     .map(
       ([key, i, ru, en]) =>
-        '<button data-page="' + key + '" title="' + t(ru, en) + '">' + icon(i) + t(ru, en) + "</button>",
+        '<button data-page="' + key + '" title="' + t(ru, en) + '">' + icon(i) + t(ru, en) + "</button>"
     )
     .join("");
   el("search").placeholder = t("Поиск сервера", "Search servers");
@@ -114,9 +118,7 @@ function graph(s) {
 }
 const flag = (c) =>
   c && /^[A-Z]{2}$/.test(c)
-    ? '<span class="flag">' +
-      String.fromCodePoint(...[...c].map((x) => 127397 + x.charCodeAt(0))) +
-      "</span>"
+    ? '<span class="flag">' + String.fromCodePoint(...[...c].map((x) => 127397 + x.charCodeAt(0))) + "</span>"
     : '<span class="symbol">' + icon("globe") + "</span>";
 function item(i, name, sub, end, attr = "") {
   return (
@@ -136,51 +138,77 @@ function item(i, name, sub, end, attr = "") {
 function serverItem(n, s, detail = false) {
   const chosen = n.id === (s.activeId || s.selected);
   const latency = n.probe || (s.activeId === n.id && s.up ? s.ping : 0);
-  const speed = detail && n.mbps > 0
-    ? " · " + n.mbps.toFixed(1) + t(" Мбит/с", " Mbps") + " · " + new Date(n.speedAt * 1000).toLocaleString(english ? "en" : "ru", {dateStyle: "short", timeStyle: "short"})
-    : "";
+  const speed =
+    detail && n.mbps > 0
+      ? " · " +
+        n.mbps.toFixed(1) +
+        t(" Мбит/с", " Mbps") +
+        " · " +
+        new Date(n.speedAt * 1000).toLocaleString(english ? "en" : "ru", {
+          dateStyle: "short",
+          timeStyle: "short",
+        })
+      : "";
   const row = item(
     flag(n.country),
     n.name,
     n.kind + (detail && n.description ? " · " + n.description : "") + speed,
     (latency > 0 ? Number(latency) + t(" мс", " ms") : latency < 0 ? "—" : "") +
       (chosen ? '<span class="checked">' + icon("check") + "</span>" : icon("next")),
-    'data-node="' + esc(n.id) + '"',
+    'data-node="' + esc(n.id) + '"'
   );
   if (!detail) return row;
   const canTest = !n.pending && (!s.wanted || (s.up && n.id === s.activeId && s.mode === "off"));
   const label = esc(t("Замерить скорость", "Test speed") + " · " + n.name);
-  return '<div class="serverRow">' + row +
-    (canTest ? '<button class="speedBtn" aria-label="' + label + '" title="' + label + '" data-speed="' + esc(n.id) + '"' +
-      (s.running ? " disabled" : "") + ">" + icon("speed") + '</button>' : "") + "</div>";
+  return (
+    '<div class="serverRow">' +
+    row +
+    (canTest
+      ? '<button class="speedBtn" aria-label="' +
+        label +
+        '" title="' +
+        label +
+        '" data-speed="' +
+        esc(n.id) +
+        '"' +
+        (s.running ? " disabled" : "") +
+        ">" +
+        icon("speed") +
+        "</button>"
+      : "") +
+    "</div>"
+  );
 }
 function renderServers(s) {
-  text("speedHint", s.wanted && s.mode !== "off"
-    ? t("Замер скорости доступен при отключённом VPN или в режиме «Весь трафик».", "To test speed, disconnect or use All traffic mode.")
-    : t("Спидометр запускает загрузку 10 МиБ через выбранный сервер. При подключении доступен только активный сервер.", "The speedometer downloads 10 MiB through that server. While connected, only the active server can be tested."));
+  text(
+    "speedHint",
+    s.wanted && s.mode !== "off"
+      ? t(
+          "Замер скорости доступен при отключённом VPN или в режиме «Весь трафик».",
+          "To test speed, disconnect or use All traffic mode."
+        )
+      : t(
+          "Спидометр запускает загрузку 10 МиБ через выбранный сервер. При подключении доступен только активный сервер.",
+          "The speedometer downloads 10 MiB through that server. While connected, only the active server can be tested."
+        )
+  );
   const q = el("search").value.toLowerCase();
   const byActive = [...s.choices].sort(
-    (a, b) => Number(b.id === (s.activeId || s.selected)) - Number(a.id === (s.activeId || s.selected)),
+    (a, b) => Number(b.id === (s.activeId || s.selected)) - Number(a.id === (s.activeId || s.selected))
   );
   el("quickList").innerHTML =
     byActive
       .slice(0, 3)
       .map((n) => serverItem(n, s))
       .join("") ||
-    item(
-      icon("file"),
-      t("Добавить подписку", "Add subscription"),
-      "",
-      icon("next"),
-      'data-page="profiles"',
-    );
+    item(icon("file"), t("Добавить подписку", "Add subscription"), "", icon("next"), 'data-page="profiles"');
   el("serverList").innerHTML =
     item(
       icon("bolt"),
       t("Автоматически", "Automatic"),
       "",
       icon(s.selected ? "next" : "check"),
-      'data-node=""',
+      'data-node=""'
     ) +
     s.choices
       .filter((n) => (n.name + " " + n.kind).toLowerCase().includes(q))
@@ -194,13 +222,12 @@ function choices(s) {
     for (const key of ["udp", "tcp"]) {
       const select = el(key);
       select.replaceChildren(new Option(t("Без маскировки", "Unmodified"), "baseline"));
-      for (const p of s.profiles)
-        if (p.tcp === (key === "tcp")) select.add(new Option(t(p.ru, p.en), p.id));
+      for (const p of s.profiles) if (p.tcp === (key === "tcp")) select.add(new Option(t(p.ru, p.en), p.id));
     }
   }
   document.documentElement.classList.toggle(
     "light",
-    s.theme === "light" || (s.theme === "system" && matchMedia("(prefers-color-scheme:light)").matches),
+    s.theme === "light" || (s.theme === "system" && matchMedia("(prefers-color-scheme:light)").matches)
   );
   if (!old || force) {
     el("mode").value = s.mode;
@@ -219,8 +246,7 @@ function choices(s) {
   if (
     !old ||
     force ||
-    JSON.stringify([old.sources, old.lists, old.choices]) !==
-      JSON.stringify([s.sources, s.lists, s.choices])
+    JSON.stringify([old.sources, old.lists, old.choices]) !== JSON.stringify([s.sources, s.lists, s.choices])
   ) {
     el("feeds").innerHTML = (s.sources || [])
       .map((host, i) => item(icon("file"), host, "", icon("trash"), 'data-remove-source="' + i + '"'))
@@ -235,7 +261,7 @@ function choices(s) {
           esc(n.id) +
           '">' +
           icon("trash") +
-          "</button></div>",
+          "</button></div>"
       )
       .join("");
     el("lists").innerHTML = (s.lists || [])
@@ -257,7 +283,7 @@ function choices(s) {
           i +
           '">' +
           icon("trash") +
-          "</button></div>",
+          "</button></div>"
       )
       .join("");
   }
@@ -273,7 +299,7 @@ function choices(s) {
   text("upgrade", t("Установить ", "Install ") + u.available);
   el("refresh").disabled = !s.sources?.length;
   for (const btn of document.querySelectorAll(
-    ".edit,[data-toggle],[data-reload],[data-drop],[data-rename],[data-delete],[data-remove-source]",
+    ".edit,[data-toggle],[data-reload],[data-drop],[data-rename],[data-delete],[data-remove-source]"
   ))
     btn.disabled = s.wanted || s.running;
   for (const k of ["probe", "discover"]) el(k).disabled = s.wanted || s.running || !s.selected;
@@ -301,20 +327,20 @@ function draw(s) {
     "server",
     s.active ||
       active?.name ||
-      (s.choices.length ? t("Автовыбор", "Automatic") : t("Добавьте подписку", "Add a subscription")),
+      (s.choices.length ? t("Автовыбор", "Automatic") : t("Добавьте подписку", "Add a subscription"))
   );
   text(
     "picked",
     (active?.name || t("Выберите сервер", "Choose a server")) +
-      (active?.profile ? " · " + active.profile : ""),
+      (active?.profile ? " · " + active.profile : "")
   );
   text(
     "state",
     s.up
       ? t("Подключено", "Connected")
       : s.wanted
-        ? t("Проверка связи", "Checking")
-        : t("Отключено", "Disconnected"),
+      ? t("Проверка связи", "Checking")
+      : t("Отключено", "Disconnected")
   );
   el("hero").classList.toggle("up", s.up);
   const engine = { go: "Go+", standard: "Go", kernel: "Linux" }[s.activeEngine];
@@ -324,8 +350,8 @@ function draw(s) {
     !s.choices.length
       ? t("Добавить", "Add")
       : s.wanted
-        ? t("Отключить", "Disconnect")
-        : t("Подключить", "Connect"),
+      ? t("Отключить", "Disconnect")
+      : t("Подключить", "Connect")
   );
   for (const k of ["down", "up"]) el(k).innerHTML = s.up ? fmt(s.traffic[k], true) : "—";
   el("ping").innerHTML = s.up && s.ping ? Number(s.ping) + " <em>" + t("мс", "ms") + "</em>" : "—";
@@ -339,8 +365,8 @@ function draw(s) {
     live
       ? t("Связь есть", "Online") + " · MTU 1420"
       : s.wg === 0
-        ? t("Интерфейс недоступен", "Unavailable")
-        : t("Нет свежего ответа", "No recent reply"),
+      ? t("Интерфейс недоступен", "Unavailable")
+      : t("Нет свежего ответа", "No recent reply")
   );
   text(
     "external",
@@ -349,7 +375,7 @@ function draw(s) {
           (s.activeMTU ? " · MTU " + s.activeMTU : "") +
           " · " +
           t("Трафик проверен", "Traffic verified")
-      : s.message || el("state").textContent,
+      : s.message || el("state").textContent
   );
   el("wgDot").classList.toggle("live", live);
   el("vpnDot").classList.toggle("live", s.up);
@@ -373,7 +399,7 @@ function draw(s) {
     ],
   ]
     .map(([p, i, n, d]) =>
-      item('<span class="symbol">' + icon(i) + "</span>", n, d, icon("next"), 'data-page="' + p + '"'),
+      item('<span class="symbol">' + icon(i) + "</span>", n, d, icon("next"), 'data-page="' + p + '"')
     )
     .join("");
   renderServers(s);
@@ -393,6 +419,116 @@ function draw(s) {
   force = false;
   last = s;
 }
+let policy,
+  editing = false;
+async function devices(change = {}) {
+  if (editing || !showDevices) return;
+  editing = el("reloadDevices").disabled = true;
+  text(
+    "deviceHint",
+    change.mac ? t("Сохраняем выбор…", "Saving selection…") : t("Получаем список…", "Loading devices…")
+  );
+  el("deviceList").inert = true;
+  try {
+    const res = await fetch("/devices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify(change),
+    });
+    if (res.status === 401) {
+      location.reload();
+      return;
+    }
+    if (!res.ok) {
+      text(
+        "deviceHint",
+        res.status === 409
+          ? t(
+              "Правила изменились. Обновите список и повторите выбор.",
+              "Rules changed. Refresh the list and try again."
+            )
+          : t(
+              "Проверьте в GL.iNet, что включён один туннель с профилем Caelo Local и выбраны конкретные устройства.",
+              "Enable one Caelo Local tunnel in GL.iNet and select individual devices."
+            )
+      );
+      el("deviceList").replaceChildren();
+      return;
+    }
+    policy = await res.json();
+    const count = policy.clients.filter((c) => c.selected).length;
+    text(
+      "deviceHint",
+      t("Через Caelo", "Using Caelo") +
+        " · " +
+        count +
+        "  /  " +
+        (policy.kill
+          ? t("Kill Switch включён", "Kill Switch on")
+          : t("Kill Switch выключен", "Kill Switch off"))
+    );
+    el("deviceList").innerHTML = policy.clients
+      .map((c) => {
+        const label = c.name || c.ip || c.mac;
+        const info = [
+          c.current ? t("Это устройство", "This device") : "",
+          c.online ? c.ip : t("Не в сети", "Offline"),
+          c.mac,
+          c.conflict ? t("Другой туннель", "Other tunnel") : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          '<div class="client"><div><b>' +
+          esc(label) +
+          "</b><small>" +
+          esc(info) +
+          '</small></div><button role="switch" aria-label="' +
+          esc(label) +
+          '" aria-checked="' +
+          c.selected +
+          '" data-device="' +
+          esc(c.mac) +
+          '"' +
+          (c.conflict || (c.selected && count === 1) ? " disabled" : "") +
+          ">" +
+          (c.selected ? icon("check") + "Caelo" : t("Добавить", "Add")) +
+          "</button></div>"
+        );
+      })
+      .join("");
+    if (change.mac) notice(t("Выбор сохранён", "Selection saved"));
+  } catch {
+    el("deviceList").replaceChildren();
+    text(
+      "deviceHint",
+      t("Проверьте связь с роутером и обновите список.", "Check the connection and refresh the list.")
+    );
+  } finally {
+    editing = el("reloadDevices").disabled = el("deviceList").inert = false;
+  }
+}
+function changeDevice(mac) {
+  const c = policy?.clients.find((x) => x.mac === mac);
+  if (!c || editing) return;
+  const question = c.selected
+    ? t(
+        "Убрать из Caelo? Устройство вернётся к обычным правилам роутера.",
+        "Remove from Caelo? The router’s usual rules will apply."
+      )
+    : t("Направить через Caelo?", "Route through Caelo?");
+  const warning =
+    !c.selected && (policy.kill || !last?.up)
+      ? t(
+          "Без подключения к VPN доступ в интернет может пропасть.",
+          "Internet access may stop while the VPN is down."
+        )
+      : "";
+  if (confirm([c.name || c.mac, question, warning].filter(Boolean).join("\n")))
+    void devices({ mac, selected: !c.selected, revision: policy.revision });
+}
+click("reloadDevices", () => void devices());
 async function send(action, value = "", check = "") {
   if (busy) return;
   busy = true;
@@ -427,7 +563,7 @@ async function send(action, value = "", check = "") {
       throw Error(
         res.status === 403
           ? t("Проверьте код панели", "Invalid panel code")
-          : t("Панель недоступна", "Unavailable"),
+          : t("Панель недоступна", "Unavailable")
       );
     }
     const s = await res.json();
@@ -458,7 +594,17 @@ document.addEventListener("click", (e) => {
     }
     send("select", d.node);
   }
-  if (d.speed && confirm(t("Загрузить 10 МиБ через этот сервер для замера скорости?", "Download 10 MiB through this server for a speed test?"))) send("speed", d.speed);
+  if (
+    d.speed &&
+    confirm(
+      t(
+        "Загрузить 10 МиБ через этот сервер для замера скорости?",
+        "Download 10 MiB through this server for a speed test?"
+      )
+    )
+  )
+    send("speed", d.speed);
+  if (d.device) changeDevice(d.device);
   if (d.rename) {
     const v = prompt(t("Название", "Name"));
     if (v) send("rename", d.rename, v);
@@ -483,7 +629,7 @@ function reveal(show) {
   el("reveal").setAttribute("aria-pressed", String(show));
   el("reveal").setAttribute(
     "aria-label",
-    show ? t("Скрыть пароль", "Hide password") : t("Показать пароль", "Show password"),
+    show ? t("Скрыть пароль", "Hide password") : t("Показать пароль", "Show password")
   );
 }
 click("reveal", () => reveal(el("token").type === "password"));
@@ -517,7 +663,7 @@ async function login(method, automatic = false) {
       await send("status");
     } else if (res.status === 429)
       authError(
-        t("Слишком много попыток. Попробуйте через 5 минут.", "Too many attempts. Try again in 5 minutes."),
+        t("Слишком много попыток. Попробуйте через 5 минут.", "Too many attempts. Try again in 5 minutes.")
       );
     else if (res.status === 401) {
       if (!automatic)
@@ -526,8 +672,8 @@ async function login(method, automatic = false) {
             ? t("Неверный пароль администратора.", "Incorrect admin password.")
             : t(
                 "Сначала войдите в GL.iNet в этом браузере по тому же адресу роутера.",
-                "Sign in to GL.iNet first in this browser on the same host.",
-              ),
+                "Sign in to GL.iNet first in this browser on the same host."
+              )
         );
     } else authError(t("Служба входа недоступна.", "Sign-in service unavailable."));
   } catch {
@@ -595,8 +741,7 @@ if (lan) {
 }
 click("power", () => (last.choices.length ? send(last.wanted ? "off" : "on") : page("profiles")));
 el("search").oninput = () => renderServers(last);
-for (const id of ["health", "verify"])
-  click(id, () => send(last.wanted ? "health" : "probe", last.selected));
+for (const id of ["health", "verify"]) click(id, () => send(last.wanted ? "health" : "probe", last.selected));
 for (const [id, action] of [
   ["all", "probe-all"],
   ["stop", "cancel"],
@@ -615,11 +760,7 @@ click("forget", () => {
 click("add", () => send("add", el("url").value));
 click("import", () => send("local", el("custom").value, el("customName").value));
 click("save", () =>
-  send(
-    el("mode").value === "off" ? "off-routes" : el("mode").value,
-    el("ranges").value,
-    el("target").value,
-  ),
+  send(el("mode").value === "off" ? "off-routes" : el("mode").value, el("ranges").value, el("target").value)
 );
 for (const k of ["preview", "resolve"]) click(k, () => send(k, el("rule").value));
 click("find", () => send("list-find", el("lookup").value));
@@ -652,7 +793,7 @@ for (const k of ["enabled", "auto", "stable", "udp", "tcp"])
   el(k).onchange = () =>
     send(
       "mask",
-      JSON.stringify({ ...last.mask, [k]: el(k).type === "checkbox" ? el(k).checked : el(k).value }),
+      JSON.stringify({ ...last.mask, [k]: el(k).type === "checkbox" ? el(k).checked : el(k).value })
     );
 for (const k of ["theme", "language"]) el(k).onchange = () => send(k, el(k).value);
 for (const k of ["startup", "daily", "logging"])

@@ -32,11 +32,7 @@
 body {
   margin: 0;
   color: var(--fg);
-  font:
-    15px/1.45 -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: var(--bg);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
@@ -114,9 +110,7 @@ button {
   cursor: pointer;
   font-size: 14px;
   font-weight: 550;
-  transition:
-    background 0.16s,
-    box-shadow 0.16s;
+  transition: background 0.16s, box-shadow 0.16s;
 }
 button:hover:enabled {
   filter: brightness(1.13);
@@ -228,9 +222,7 @@ b {
   display: grid;
   place-items: center;
   padding: 20px;
-  background:
-    linear-gradient(180deg, #09121b38, #0c131dee),
-    url(SKY_ART) center/cover;
+  background: linear-gradient(180deg, #09121b38, #0c131dee), url(SKY_ART) center/cover;
 }
 #auth {
   width: min(410px, 100%);
@@ -354,8 +346,7 @@ header {
   padding: 28px clamp(24px, 3.3vw, 52px);
   height: 222px;
   border-radius: 23px;
-  background:
-    linear-gradient(90deg, rgba(8, 21, 35, 0.93), rgba(8, 16, 30, 0.28) 62%, rgba(6, 23, 36, 0.12)),
+  background: linear-gradient(90deg, rgba(8, 21, 35, 0.93), rgba(8, 16, 30, 0.28) 62%, rgba(6, 23, 36, 0.12)),
     url(SKY_ART) center/100% 100%;
   color: #fff;
   box-shadow: inset 0 0 0 1px #e6fbff16;
@@ -413,18 +404,13 @@ i.live,
   background: #142c44e0;
   color: #b1e6ff;
   border: 2px solid currentColor;
-  box-shadow:
-    0 0 0 9px #bddff51a,
-    0 0 0 18px #a3e6ff0b;
+  box-shadow: 0 0 0 9px #bddff51a, 0 0 0 18px #a3e6ff0b;
   transition: transform 0.2s;
 }
 .up #power span {
   color: #92ffdf;
   background: #113d3ee0;
-  box-shadow:
-    0 0 0 9px #87ffde25,
-    0 0 0 18px #87ffde11,
-    0 0 50px #5effc54d;
+  box-shadow: 0 0 0 9px #87ffde25, 0 0 0 18px #87ffde11, 0 0 50px #5effc54d;
 }
 #power:hover span {
   transform: scale(1.05);
@@ -576,13 +562,44 @@ i.live,
   font-size: 13px;
   margin: 14px 0 6px;
 }
+.client {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.client div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.client small {
+  display: block;
+  margin-top: 5px;
+  color: var(--mute);
+}
+.client button {
+  flex-shrink: 0;
+  min-width: 106px;
+}
+.client button[aria-checked="true"] {
+  background: var(--tint);
+  color: var(--green);
+  opacity: 1;
+}
+.client button[aria-checked="true"]:disabled {
+  cursor: default;
+}
 .serverRow {
   display: flex;
   align-items: center;
   gap: 12px;
   border-top: 1px solid var(--line);
 }
-.serverRow .item { min-width: 0; }
+.serverRow .item {
+  min-width: 0;
+}
 .speedBtn {
   width: 44px;
   flex-shrink: 0;
@@ -668,9 +685,7 @@ i.live,
   margin-top: 20px;
 }
 #log {
-  font:
-    13px/1.7 ui-monospace,
-    monospace;
+  font: 13px/1.7 ui-monospace, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 300px;
