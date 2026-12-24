@@ -51,10 +51,10 @@ const state = {
   mode: "off",
 };
 assert.match(await render(state, "home"), /42 мс/);
-assert.match(
-  await render({ ...state, choices: [], up: false, wanted: false }, "home"),
-  /Добавить подписку/,
-);
+assert.match(await render({ ...state, choices: [], up: false, wanted: false }, "home"), /Добавить подписку/);
+assert.match(await render({ ...state, games: [400], runningGames: [500] }, "games"), /AppID 500/);
+assert.match(await render({ ...state, selected: "1", mode: "off" }, "checks"), /Скорость загрузки/);
+assert.doesNotMatch(await render({ ...state, selected: "1", mode: "only" }, "checks"), /Скорость загрузки/);
 assert.match(await render(state, "sources"), /"bIsPassword":true/);
 assert.match(await render(state, "routeDetails"), /Сохранить маршруты/);
 assert.match(await render(state, "updates"), /Проверить обновления/);
@@ -103,12 +103,18 @@ for (const mode of ["direct", "only", "off"]) {
   const saved = routing({ ...routed, mode });
   assert.deepEqual(
     saved.filter((b) => b["data-active"] === true).map((b) => b["data-mode"]),
-    [mode],
+    [mode]
   );
 }
 assert.equal(
   walk(routing({ ...routed, wanted: true }).find((b) => b["data-mode"] === "direct")).find(
-    (n) => n.type === "DialogButton",
+    (n) => n.type === "DialogButton"
   ).disabled,
-  true,
+  true
 );
+
+const gameButtons = routing({ ...routed, runningGames: [440] }, "games").filter(
+  (b) => b.type === "DialogButton"
+);
+await gameButtons.find((b) => JSON.stringify(b).includes("AppID 440")).onClick();
+assert.deepEqual(actions.pop(), ["game-add", "440", ""]);

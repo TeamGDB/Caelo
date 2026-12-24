@@ -25,6 +25,7 @@ import (
 )
 
 type settings struct {
+	Games []uint32 `json:",omitempty"`
 	features
 	Device, URL, Revision   string
 	Due                     int64
@@ -40,6 +41,9 @@ type command struct {
 }
 
 type view struct {
+	Games         []uint32 `json:"games,omitempty"`
+	RunningGames  []uint32 `json:"runningGames,omitempty"`
+	GameConnected bool     `json:"gameConnected,omitempty"`
 	details
 	Updates   updateclient.Status `json:"updates"`
 	Choices   []choice            `json:"choices"`
@@ -62,6 +66,7 @@ type tunnel interface {
 }
 
 type agent struct {
+	games                            gameMonitor
 	speeds                           map[string]speedResult
 	measuring                        bool
 	speedTest                        func(context.Context, string, bool) (float64, error)
@@ -201,6 +206,7 @@ func (a *agent) snapshot(problem string) view {
 		Ping: t.LatencyMs, Message: a.message, AutoStart: a.cfg.AutoStart, Error: problem,
 	}
 	a.info(&v)
+	v.Games, v.RunningGames, v.GameConnected = a.cfg.Games, a.games.running, a.games.owned
 	v.Since, v.Verified, v.ActiveID, v.Protocol, v.Handshake = t.SinceUnix, a.link.verified, a.current.ID, t.Protocol, t.HandshakeUnix
 	if t.Up {
 		rx, tx := counters()
@@ -268,6 +274,8 @@ func (a *agent) do(ctx context.Context, r command) string {
 			a.cancel()
 		}
 		return ""
+	case "games-scan", "game-add", "game-remove":
+		return a.changeGames(ctx, r)
 	case "speed":
 		return a.beginSpeed(r.Value)
 	case "health":
@@ -281,6 +289,11 @@ func (a *agent) do(ctx context.Context, r command) string {
 	case "language", "theme", "log", "clear", "daily":
 		return a.feature(ctx, r)
 	case "off":
+		if slices.ContainsFunc(a.games.running, func(id uint32) bool { return slices.Contains(c.Games, id) }) {
+			a.games.suppressed = true
+			a.games.idleSince = time.Time{}
+		}
+		a.games.owned = false
 		a.wanted = false
 		a.meter = meter{}
 		a.link.verified = 0
@@ -298,6 +311,7 @@ func (a *agent) do(ctx context.Context, r command) string {
 		}
 		return ""
 	case "on":
+		a.games.owned = false
 		if len(c.all()) == 0 {
 			return "Добавьте подписку"
 		}
@@ -353,6 +367,7 @@ func (a *agent) do(ctx context.Context, r command) string {
 			a.preview = nil
 			a.probes = nil
 			a.speeds = nil
+			a.games = gameMonitor{}
 			a.trial = ""
 		case "select":
 			n := find(c.all(), r.Value)
@@ -579,6 +594,10 @@ func (a *agent) tick(ctx context.Context) {
 	if a.measuring && a.link.recovering && a.cancel != nil {
 		a.cancel()
 	}
+	if a.cancel != nil {
+		return
+	}
+	a.watchGames(ctx, now)
 	if a.cancel != nil {
 		return
 	}

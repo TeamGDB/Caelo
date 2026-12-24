@@ -3,6 +3,7 @@ import { callable, definePlugin, openFilePicker, FileSelectionType } from "@deck
 import { useState, useEffect, useRef, ReactNode } from "react";
 import {
   FiPower,
+  FiPlay,
   FiArrowLeft,
   FiGlobe,
   FiChevronRight,
@@ -35,6 +36,8 @@ type Choice = {
   country?: string;
   description?: string;
   probe?: number;
+  mbps?: number;
+  pending?: boolean;
   profile?: string;
   local?: boolean;
 };
@@ -42,6 +45,7 @@ type Page =
   | "home"
   | "settings"
   | "servers"
+  | "games"
   | "sources"
   | "routes"
   | "routeDetails"
@@ -52,6 +56,9 @@ type Page =
   | "appearance"
   | "config";
 type State = {
+  games?: number[];
+  runningGames?: number[];
+  gameConnected?: boolean;
   updates: {
     enabled: boolean;
     online: boolean;
@@ -97,6 +104,7 @@ const names: Record<Page, [string, string]> = {
   home: ["Главная", "Home"],
   settings: ["Настройки", "Settings"],
   servers: ["Серверы", "Servers"],
+  games: ["Игры", "Games"],
   sources: ["Подписки", "Subscriptions"],
   routes: ["Маршруты", "Routing"],
   routeDetails: ["Адреса и проверка", "Addresses and check"],
@@ -118,6 +126,13 @@ function flag(code?: string) {
     ? String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)))
     : null;
 }
+function gameName(id: number) {
+  try {
+    return window.appStore?.GetAppOverviewByAppID?.(id)?.display_name || "AppID " + id;
+  } catch {
+    return "AppID " + id;
+  }
+}
 function Panel() {
   const [s, setState] = useState<State>();
   const [page, setPage] = useState<Page>("home");
@@ -133,8 +148,7 @@ function Panel() {
   const init = useRef(false),
     working = useRef(false),
     epoch = useRef(0);
-  const english =
-    s?.language === "en" || (s?.language === "system" && !navigator.language.startsWith("ru"));
+  const english = s?.language === "en" || (s?.language === "system" && !navigator.language.startsWith("ru"));
   const t = (ru: string, en: string) => (english ? en : ru);
   const title = (k: Page) => names[k][english ? 1 : 0];
   const ms = t(" мс", " ms");
@@ -146,6 +160,7 @@ function Panel() {
       setRoutes(s.routes);
       setCheck(s.check);
     }
+    if (p === "games") void send("games-scan");
     setPage(p);
     setNotice("");
     ask("");
@@ -158,10 +173,10 @@ function Panel() {
       page === "lists" || page === "routeDetails"
         ? "routes"
         : page === "routes"
-          ? routeOrigin.current
-          : page === "home" || page === "settings" || page === "servers"
-            ? "home"
-            : "settings",
+        ? routeOrigin.current
+        : page === "home" || page === "settings" || page === "servers"
+        ? "home"
+        : "settings"
     );
   }
   async function send(action: string, value = "", target = "") {
@@ -189,7 +204,7 @@ function Panel() {
         if (["add", "qr-file", "local", "config-file", "select"].includes(action)) go("home");
         else if (["direct", "only", "off-routes"].includes(action)) {
           if (page === "routeDetails") go("routes");
-        } else if (["list-save", "rename"].includes(action)) {
+        } else if (["list-save", "rename", "game-add", "game-remove"].includes(action)) {
           setUrl("");
           setName("");
           setNotice(t("Сохранено", "Saved"));
@@ -231,7 +246,7 @@ function Panel() {
         true,
         false,
         undefined,
-        ext,
+        ext
       );
       if (file?.realpath || file?.path) await send(kind, file.realpath || file.path, name);
     } catch {
@@ -255,7 +270,7 @@ function Panel() {
     sub: string,
     click: () => void,
     disabled = false,
-    end: ReactNode = <FiChevronRight />,
+    end: ReactNode = <FiChevronRight />
   ) => (
     <DialogButton className="cl-btn" disabled={disabled} onClick={click}>
       <span className="cl-row">
@@ -290,7 +305,7 @@ function Panel() {
     value: string,
     values: string[][],
     change: (v: string) => void,
-    disabled = false,
+    disabled = false
   ) => (
     <DropdownItem
       label={label}
@@ -306,7 +321,7 @@ function Panel() {
       confirm === action + id ? t("Подтвердить удаление", "Confirm removal") : label,
       "",
       () => (confirm === action + id ? send(action, id) : ask(action + id)),
-      !canEdit,
+      !canEdit
     );
   const note = (text: string) => <div className="cl-note">{text}</div>;
   const group = (text: string) => <div className="cl-label">{text}</div>;
@@ -328,7 +343,7 @@ function Panel() {
       tcp ? s!.mask.tcp : s!.mask.udp,
       [["baseline", t("Без маскировки", "Unmodified")], ...items],
       (value) => mask(tcp ? { tcp: value } : { udp: value }),
-      !canEdit,
+      !canEdit
     );
   };
   function body(v: State) {
@@ -352,8 +367,8 @@ function Panel() {
                   empty
                     ? title("sources")
                     : v.wanted
-                      ? t("Отключить", "Disconnect")
-                      : t("Включить", "Connect")
+                    ? t("Отключить", "Disconnect")
+                    : t("Включить", "Connect")
                 }
               >
                 {empty ? <FiPlus size={42} /> : <FiPower size={40} />}
@@ -362,20 +377,20 @@ function Panel() {
                 {busy
                   ? t("Подождите…", "Working…")
                   : empty
-                    ? t("Добавить подписку", "Add subscription")
-                    : connected
-                      ? t("Подключено", "Connected")
-                      : v.wanted
-                        ? t("Подключение…", "Connecting…")
-                        : t("Подключить", "Connect")}
+                  ? t("Добавить подписку", "Add subscription")
+                  : connected
+                  ? t("Подключено", "Connected")
+                  : v.wanted
+                  ? t("Подключение…", "Connecting…")
+                  : t("Подключить", "Connect")}
               </b>
               <small>
                 {v.message ||
                   (connected
                     ? elapsed(v.since) + "  ·  " + v.protocol
                     : empty
-                      ? t("По ссылке или QR-коду", "Use a link or QR code")
-                      : modeName)}
+                    ? t("По ссылке или QR-коду", "Use a link or QR code")
+                    : modeName)}
               </small>
             </div>
             {!empty && (
@@ -384,12 +399,12 @@ function Panel() {
                   {metric(
                     <FiArrowDownLeft />,
                     t("Приём", "Down"),
-                    connected ? rate(v.traffic.down) + t("/с", "/s") : "—",
+                    connected ? rate(v.traffic.down) + t("/с", "/s") : "—"
                   )}
                   {metric(
                     <FiArrowUpRight />,
                     t("Отдача", "Up"),
-                    connected ? rate(v.traffic.up) + t("/с", "/s") : "—",
+                    connected ? rate(v.traffic.up) + t("/с", "/s") : "—"
                   )}
                   {metric(<FiWifi />, t("Пинг", "Ping"), v.ping ? v.ping + ms : "—")}
                 </div>
@@ -397,7 +412,7 @@ function Panel() {
                   flag(selected?.country) || <FiGlobe />,
                   v.active || selected?.name || auto,
                   selected?.kind || title("servers"),
-                  () => go("servers"),
+                  () => go("servers")
                 )}
               </>
             )}
@@ -420,13 +435,14 @@ function Panel() {
                   {row(
                     flag(n.country) || <FiGlobe />,
                     n.name,
-                    n.kind + (n.description ? " · " + n.description : ""),
+                    n.kind +
+                      (n.description ? " · " + n.description : "") +
+                      (n.mbps ? " · " + n.mbps.toFixed(1) + t(" Мбит/с", " Mbps") : ""),
                     () => send("select", n.id),
                     !canEdit,
                     <>
-                      {n.probe ? (n.probe > 0 ? n.probe + ms : "—") : ""}{" "}
-                      {n.id === v.selected && <FiCheck />}
-                    </>,
+                      {n.probe ? (n.probe > 0 ? n.probe + ms : "—") : ""} {n.id === v.selected && <FiCheck />}
+                    </>
                   )}
                 </div>
               ))}
@@ -443,9 +459,10 @@ function Panel() {
             {nav(
               "mask",
               <FiShield />,
-              v.mask.enabled ? (v.mask.auto ? auto : t("Включена", "On")) : t("Выключена", "Off"),
+              v.mask.enabled ? (v.mask.auto ? auto : t("Включена", "On")) : t("Выключена", "Off")
             )}
             {nav("routes", <FiLayers />, modeName)}
+            {nav("games", <FiPlay />, v.games?.length ? String(v.games.length) : "")}
             {nav("appearance", <FiMoon />)}
             {nav("updates", <FiDownload />, u.version)}
             {nav("checks", <FiActivity />)}
@@ -453,10 +470,66 @@ function Panel() {
               t("Подключаться при запуске", "Connect at startup"),
               v.autoStart,
               (on) => send("startup", on ? "on" : "off"),
-              empty,
+              empty
             )}
           </>
         );
+      case "games": {
+        const games = v.games || [];
+        const running = v.runningGames || [];
+        return (
+          <>
+            {note(
+              t(
+                "Caelo включит VPN для всей консоли при запуске выбранной игры. После выхода отключится только автоматическое подключение.",
+                "Caelo connects the whole device when a selected game starts. Only automatic connections stop when you quit."
+              )
+            )}
+            {v.gameConnected && note(t("Подключено для игры", "Connected for a game"))}
+            {games.map((id) => (
+              <div key={id}>
+                {row(
+                  <FiCheck />,
+                  gameName(id),
+                  confirm === "remove" + id
+                    ? t("Ещё раз для удаления", "Press again to remove")
+                    : t("Убрать из списка", "Remove from list"),
+                  () => (confirm === "remove" + id ? send("game-remove", String(id)) : ask("remove" + id)),
+                  busy,
+                  <FiTrash2 />
+                )}
+              </div>
+            ))}
+            {running
+              .filter((id) => !games.includes(id))
+              .map((id) => (
+                <div key={id}>
+                  {row(
+                    <FiPlay />,
+                    gameName(id),
+                    t("Добавить запущенную игру", "Add running game"),
+                    () => send("game-add", String(id)),
+                    busy || empty,
+                    <FiPlus />
+                  )}
+                </div>
+              ))}
+            {row(
+              <FiRefreshCw />,
+              t("Найти запущенные игры", "Find running games"),
+              "",
+              () => send("games-scan"),
+              busy
+            )}
+            {field(t("Или укажите AppID", "Or enter an AppID"), name, setName)}
+            {primary(
+              t("Добавить игру", "Add game"),
+              () => send("game-add", name.trim()),
+              empty || !/^[0-9]{1,10}$/.test(name.trim())
+            )}
+          </>
+        );
+      }
       case "sources":
         return (
           <>
@@ -465,14 +538,14 @@ function Panel() {
             {primary(
               t("Добавить подписку", "Add subscription"),
               () => send("add", url),
-              !canEdit || !url.trim(),
+              !canEdit || !url.trim()
             )}
             {row(
               <FiCamera />,
               t("Открыть QR-код", "Import QR"),
               "PNG · JPG",
               () => pick("qr-file", ["jpg", "png", "jpeg"]),
-              !canEdit,
+              !canEdit
             )}
             {v.sources?.map((host, i) => (
               <div key={i}>{remove(host, "remove-source", String(i))}</div>
@@ -494,7 +567,7 @@ function Panel() {
               t("Открыть из загрузок", "Open from Downloads"),
               ".conf · .json · .txt",
               () => pick("config-file", ["conf", "json", "txt"]),
-              !canEdit,
+              !canEdit
             )}
             {v.choices
               .filter((n) => n.local)
@@ -505,7 +578,7 @@ function Panel() {
                     n.name,
                     t("Переименовать", "Rename"),
                     () => send("rename", n.id, name),
-                    !name || !canEdit,
+                    !name || !canEdit
                   )}
                   {remove(t("Удалить", "Remove"), "delete", n.id)}
                 </div>
@@ -534,7 +607,7 @@ function Panel() {
                   summaries[i],
                   () => send(id === "off" ? "off-routes" : id, v.routes, v.check),
                   v.wanted || v.running,
-                  v.mode === id ? <FiCheck /> : null,
+                  v.mode === id ? <FiCheck /> : null
                 )}
               </div>
             ))}
@@ -543,7 +616,7 @@ function Panel() {
               <FiLayers />,
               count
                 ? t("Сетей в активных списках: ", "Networks in enabled lists: ") + count
-                : t("Добавить или включить список", "Add or enable a list"),
+                : t("Добавить или включить список", "Add or enable a list")
             )}
             {nav("routeDetails", <FiSliders />)}
           </>
@@ -556,19 +629,19 @@ function Panel() {
             {field(
               t("Адреса IPv4 или сети через запятую", "IPv4 and CIDRs separated by commas"),
               routes,
-              setRoutes,
+              setRoutes
             )}
             {field(t("Проверка сервиса · IPv4:порт", "Check service · IPv4:port"), check, setCheck)}
             {note(
               t(
                 "Оба поля необязательны. Для частной сети можно указать адрес игрового сервера.",
-                "Both fields are optional. For a private network you can specify the game server address.",
-              ),
+                "Both fields are optional. For a private network you can specify the game server address."
+              )
             )}
             {primary(
               t("Сохранить маршруты", "Save routes"),
               () => send(v.mode === "off" ? "off-routes" : v.mode, routes, check),
-              !canEdit,
+              !canEdit
             )}
           </>
         );
@@ -582,21 +655,21 @@ function Panel() {
               t("Предпросмотр", "Preview"),
               "",
               () => send("preview", url),
-              !canEdit || !url,
+              !canEdit || !url
             )}
             {row(
               <FiGlobe />,
               t("Получить IP домена", "Resolve domain"),
               "",
               () => send("resolve", url),
-              !canEdit || !url,
+              !canEdit || !url
             )}
             {row(
               <FiFile />,
               t("Список из загрузок", "List from Downloads"),
               "",
               () => pick("list-file", ["json", "txt", "csv"]),
-              !canEdit,
+              !canEdit
             )}
             {v.previewCount > 0 && (
               <>
@@ -607,7 +680,7 @@ function Panel() {
                   t("Найти адрес", "Search"),
                   v.trial,
                   () => send("list-find", filter),
-                  !filter,
+                  !filter
                 )}
                 {primary(t("Добавить список", "Add list"), () => send("list-save"), !canEdit)}
                 {row(<FiArrowLeft />, t("Отменить", "Cancel"), "", () => send("discard"))}
@@ -615,18 +688,13 @@ function Panel() {
             )}
             {v.lists?.map((l, i) => (
               <div key={i}>
-                {toggle(
-                  l.name + " · " + l.count,
-                  l.enabled,
-                  () => send("list-toggle", String(i)),
-                  !canEdit,
-                )}
+                {toggle(l.name + " · " + l.count, l.enabled, () => send("list-toggle", String(i)), !canEdit)}
                 {row(
                   <FiSearch />,
                   t("Посмотреть", "Inspect"),
                   "",
                   () => send("list-open", String(i)),
-                  !canEdit,
+                  !canEdit
                 )}
                 {l.remote &&
                   row(
@@ -634,13 +702,13 @@ function Panel() {
                     t("Обновить", "Refresh"),
                     "",
                     () => send("list-refresh", String(i)),
-                    !canEdit,
+                    !canEdit
                   )}
                 {remove(t("Удалить список", "Delete list"), "list-delete", String(i))}
               </div>
             ))}
             {toggle(t("Обновлять раз в сутки", "Update daily"), v.daily, (on) =>
-              send("daily", on ? "on" : "off"),
+              send("daily", on ? "on" : "off")
             )}
           </>
         );
@@ -656,7 +724,7 @@ function Panel() {
                   t("Длительная проверка", "Extended test"),
                   v.mask.stable,
                   (on) => mask({ stable: on }),
-                  !canEdit,
+                  !canEdit
                 )}
                 {chooseProfile(false)}
                 {chooseProfile(true)}
@@ -670,14 +738,14 @@ function Panel() {
                 {primary(
                   t("Проверить профиль", "Test profile"),
                   () => send("probe", v.selected),
-                  !canEdit || !v.selected,
+                  !canEdit || !v.selected
                 )}
                 {row(
                   <FiSliders />,
                   t("Подобрать профиль", "Find profile"),
                   "",
                   () => send("discover", v.selected),
-                  !canEdit || !v.selected,
+                  !canEdit || !v.selected
                 )}
               </>
             )}
@@ -691,25 +759,25 @@ function Panel() {
               t("Автообновление", "Automatic updates"),
               u.enabled,
               (on) => send(on ? "update-enable" : "update-disable"),
-              !u.online || u.busy,
+              !u.online || u.busy
             )}
             {note(
               u.note ||
                 t(
                   "Установка после выхода из игры и отключения VPN.",
-                  "Updates wait for VPN and games to stop.",
-                ),
+                  "Updates wait for VPN and games to stop."
+                )
             )}
             {primary(
               t("Проверить обновления", "Check for updates"),
               () => send("update-check"),
-              !u.online || u.busy,
+              !u.online || u.busy
             )}
             {!!u.available &&
               primary(
                 t("Установить ", "Install ") + u.available,
                 () => send("update-install"),
-                !canEdit || u.busy,
+                !canEdit || u.busy
               )}
           </>
         );
@@ -719,14 +787,29 @@ function Panel() {
             {note(
               v.verified
                 ? t("Проверено ", "Checked ") + new Date(v.verified * 1000).toLocaleTimeString()
-                : t("Трафик не проверен", "Traffic unverified"),
+                : t("Трафик не проверен", "Traffic unverified")
             )}
             {note("↓ " + rate(v.traffic.rx) + "   ↑ " + rate(v.traffic.tx))}
             {primary(
               t("Проверить соединение", "Check connection"),
               () => send(v.wanted ? "health" : "probe", v.selected),
-              empty || v.running,
+              empty || v.running
             )}
+            {selected &&
+              !selected.pending &&
+              (!v.wanted || (v.up && v.mode === "off")) &&
+              row(
+                <FiDownload />,
+                t("Скорость загрузки", "Download speed"),
+                (selected.mbps ? selected.mbps.toFixed(1) + t(" Мбит/с", " Mbps") + " · " : "") +
+                  selected.name,
+                () =>
+                  confirm === "speed" + selected.id ? send("speed", selected.id) : ask("speed" + selected.id),
+                v.running || busy
+              )}
+            {selected &&
+              confirm === "speed" + selected.id &&
+              note(t("Нажмите ещё раз, чтобы загрузить 10 МиБ.", "Press again to download 10 MiB."))}
             {note(v.trial)}
             {stop}
             {toggle(t("Журнал событий", "Event log"), v.logging, (on) => send("log", on ? "on" : "off"))}
@@ -752,7 +835,7 @@ function Panel() {
                 ["dark", t("Тёмная", "Dark")],
                 ["light", t("Светлая", "Light")],
               ],
-              (x) => send("theme", x),
+              (x) => send("theme", x)
             )}
             {dropdown(
               t("Язык", "Language"),
@@ -762,7 +845,7 @@ function Panel() {
                 ["ru", "Русский"],
                 ["en", "English"],
               ],
-              (x) => send("language", x),
+              (x) => send("language", x)
             )}
           </>
         );
