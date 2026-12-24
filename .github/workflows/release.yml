@@ -547,10 +547,14 @@ jobs:
       contents: write
     outputs:
       publishable: ${{ steps.gate.outputs.value }}
+      manifest_id: ${{ steps.manifests.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          # Повторный запуск видит и архивы предыдущей публикации сайта.
+          # В релиз должны попасть только пакеты для установки.
+          pattern: '{android-*,linux-*,windows-*,macos-dmg,deck-router}'
           path: incoming
           merge-multiple: true
 
@@ -588,8 +592,12 @@ jobs:
 
       # Uploaded whether or not it will be served, so that a draft run can be
       # read by a person before anything is promised to a machine.
-      - uses: actions/upload-artifact@v7
-        with: { name: update-manifests, path: pages/*, if-no-files-found: error }
+      - id: manifests
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-manifests-${{ github.run_attempt }}
+          path: pages/*
+          if-no-files-found: error
 
       - id: gate
         # Decided once and used for both the release and the manifest. An
@@ -663,10 +671,25 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      # Без идентификатора download-artifact забирает все архивы запуска.
+      - name: Проверить идентификатор опубликованного манифеста
+        env:
+          MANIFEST_ID: ${{ needs.publish.outputs.manifest_id }}
+        run: test -n "$MANIFEST_ID"
       - uses: actions/download-artifact@v8
-        with: { name: update-manifests, path: pages }
+        with:
+          # При повторе только Pages номер попытки отличается от publish.
+          artifact-ids: ${{ needs.publish.outputs.manifest_id }}
+          merge-multiple: true
+          path: pages
+      - name: Проверить состав сайта
+        run: test -s pages/latest.json && test -s pages/index.html && test -s pages/appcast.xml
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
-        with: { path: pages }
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: pages
       - id: deploy
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
