@@ -2,6 +2,7 @@ package awg
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"strconv"
 	"sync"
@@ -70,14 +71,27 @@ type startupBind struct {
 	plan          *zapret2.Datagram
 	initiation    *initiationMatcher
 	mu            sync.Mutex
+	closed        bool
 	legacyStarted bool
 	legacyErr     error
 	flow          zapret2.DatagramSession
 	replied       atomic.Bool
 }
 
+// При остановке устройства библиотека закрывает сокет до остановки
+// таймеров пиров. Запоздалую отправку отбрасываем до запуска профиля.
+func (b *startupBind) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	return b.Bind.Close()
+}
+
 func (b *startupBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	reads, bound, err := b.Bind.Open(port)
+	b.closed = err != nil
 	if err != nil || !b.plan.Duplicate {
 		return reads, bound, err
 	}
@@ -102,6 +116,9 @@ func (b *startupBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 func (b *startupBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return net.ErrClosed
+	}
 	legacy := b.initiation == nil
 	if legacy && b.legacyStarted {
 		if b.legacyErr != nil {
