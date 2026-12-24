@@ -1,6 +1,6 @@
 // Проверки панели работают с демонстрационными данными и без доступа к сети.
 const assert = require("node:assert/strict");
-const { chromium, webkit } = require("playwright");
+const { chromium, webkit } = require("../packaging/decky/node_modules/playwright");
 const { resolve } = require("node:path");
 const { pathToFileURL } = require("node:url");
 

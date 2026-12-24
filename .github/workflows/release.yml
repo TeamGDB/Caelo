@@ -568,6 +568,11 @@ jobs:
           # deciding whether to trust a download.
           ./scripts/make-page.sh pages
           cp pages/appcast.xml pages/latest.json incoming/
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            # До публикации проверяем теми же ключами, что и при первом запуске.
+            sh scripts/install-device.sh --verify-only steamos-x64 incoming
+            sh scripts/install-device.sh --verify-only openwrt-arm64 incoming
+          fi
 
       # apt and dnf, built from the same packages the release carries. Separate
       # from the manifest because they are what Linux actually upgrades through:
@@ -615,6 +620,8 @@ jobs:
             | OpenWrt ARM64 | `Caelo-OpenWrt-arm64.tar.gz` |
             | macOS | `.dmg` — drag Caelo into Applications |
             | Windows | installer, or the portable zip to run from a stick |
+
+            [Установка и настройка Steam Deck и OpenWrt](https://github.com/TeamGDB/Caelo/blob/main/docs/deck-router.md)
 
             ### Windows will warn, and it is right to
 

@@ -132,6 +132,8 @@ cat > "$PAGES/index.html" <<HTML
   <h2>Download — $VERSION (build $BUILD)</h2>
 $(rows)
 
+  <p><a href="https://github.com/TeamGDB/Caelo/blob/main/docs/deck-router.md">Установка Steam Deck и OpenWrt</a></p>
+
   <h2>About the Windows build</h2>
   <p class="warn">
     <strong>Windows will warn you, and it is right to.</strong>

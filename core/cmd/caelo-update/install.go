@@ -26,6 +26,12 @@ type installation struct {
 
 func layout(id identity, private, plugins *os.Root) []target {
 	files := []target{{private, "caelo-update", "caelo-update", 0755}}
+	// Ранние установки не содержат локального скрипта удаления.
+	if private != nil {
+		if info, err := private.Lstat("uninstall.sh"); err == nil && info.Mode().IsRegular() {
+			files = append(files, target{private, "uninstall.sh", "uninstall.sh", 0755})
+		}
+	}
 	if id.Platform == router {
 		// Старые установки могут работать только через SSH.
 		if private == nil {

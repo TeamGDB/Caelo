@@ -173,10 +173,100 @@ func TestBuiltPackages(t *testing.T) {
 		if err != nil {
 			t.Fatal(platform, err)
 		}
+		if o.Build <= 1 {
+			t.Fatal("для обновления нужна предыдущая версия")
+		}
+		t.Run(platform, func(t *testing.T) { exerciseArchive(t, o.identity, files) })
 		for _, f := range layout(o.identity, nil, nil) {
 			if len(files[f.src]) == 0 {
 				t.Fatal(f.src)
 			}
 		}
 	}
+}
+
+// Применяем содержимое настоящих архивов тем же путём, что и служба.
+// Отдельные каталоги воспроизводят границу между Decky и системными файлами.
+func exerciseArchive(t *testing.T, id identity, files map[string][]byte) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	plugin, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plugin.Close()
+	for _, name := range []string{"uninstall.sh", "agent.json", "automatic"} {
+		if err := write(root, name, []byte("previous"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id.Platform == router {
+		if err := write(root, "caelo-lan", []byte("previous"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accepted := false
+	restarts := 0
+	i := installation{
+		private: root, targets: layout(id, root, plugin),
+		restart: func() error { restarts++; return nil },
+		healthy: func(current identity) bool { return current == id && accepted },
+	}
+	for _, f := range i.targets {
+		if err = f.root.MkdirAll(filepath.Dir(f.name), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if len(files[f.src]) == 0 {
+			t.Fatal("нет файла", f.src)
+		}
+		if err = write(f.root, f.name, []byte("previous"), f.mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(fresh bool) {
+		t.Helper()
+		for _, f := range i.targets {
+			data, err := f.root.ReadFile(f.name)
+			want := []byte("previous")
+			if fresh {
+				want = files[f.src]
+			}
+			if err != nil || !bytes.Equal(data, want) {
+				t.Fatal(f.name, err)
+			}
+			if info, err := f.root.Lstat(f.name); err != nil || info.Mode().Perm() != f.mode {
+				t.Fatal(f.name, "права")
+			}
+			for _, extra := range []string{".next", ".prev", ".partial"} {
+				if _, err = f.root.Lstat(f.name + extra); !os.IsNotExist(err) {
+					t.Fatal("остаточный файл", f.name+extra)
+				}
+			}
+		}
+		for _, name := range []string{"agent.json", "automatic"} {
+			if b, err := root.ReadFile(name); err != nil || string(b) != "previous" {
+				t.Fatal("изменились настройки")
+			}
+		}
+		if _, err := root.Stat("pending.json"); !os.IsNotExist(err) {
+			t.Fatal("остался маркер обновления")
+		}
+	}
+	if err = i.apply(id, files, func() bool { return false }); !errors.Is(err, errBusy) {
+		t.Fatal(err)
+	}
+	check(false)
+	if err = i.apply(id, files, func() bool { return true }); err == nil || restarts != 2 {
+		t.Fatal("нет отката", err)
+	}
+	check(false)
+	accepted = true
+	if err = i.apply(id, files, func() bool { return true }); err != nil || restarts != 3 {
+		t.Fatal("не применено", err)
+	}
+	check(true)
 }
