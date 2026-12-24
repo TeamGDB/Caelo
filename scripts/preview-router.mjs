@@ -12,10 +12,11 @@ const profiles = JSON.parse(read("core/internal/zapret2/profiles.json")).map((p)
   en: p.en,
   tcp: !!p.tcp,
 }));
+const [, version, build] = read("pubspec.yaml", "utf8").match(/^version: ([0-9.]+)\+([0-9]+)$/m);
 const mock = `
 const now=Math.floor(Date.now()/1000);
 const data={
- core:"0.3.20",engine:"go",activeEngine:"go",gatewayMTU:1420,activeMTU:1420,up:true,wanted:true,autoStart:true,selected:"a",activeId:"a",active:"Хельсинки",protocol:"AmneziaWG",since:now-5021,handshake:now-32,verified:now-12,wg:now-8,ping:36,
+ core:"${version}",engine:"go",activeEngine:"go",gatewayMTU:1420,activeMTU:1420,up:true,wanted:true,autoStart:true,selected:"a",activeId:"a",active:"Хельсинки",protocol:"AmneziaWG",since:now-5021,handshake:now-32,verified:now-12,wg:now-8,ping:36,
  mode:"only",routes:"10.20.30.5",check:"10.20.30.5:25565",language:"ru",theme:"dark",daily:true,
  sources:["example.org"],lists:[{name:"Игровые серверы",count:3,enabled:true,remote:false}],
  choices:[
@@ -23,7 +24,7 @@ const data={
  {id:"b",name:"Франкфурт",kind:"VLESS · Vision",country:"DE",probe:48},
  {id:"c",name:"Амстердам",kind:"VLESS · XHTTP",country:"NL",probe:54},
  {id:"d",name:"Варшава",kind:"AmneziaWG",country:"PL",probe:58}],
- updates:{version:"0.3.20 (35)",enabled:true,online:true,note:"Новых сборок нет"},
+ updates:{version:"${version} (${build})",enabled:true,online:true,note:"Новых сборок нет"},
  mask:{enabled:true,auto:true,stable:false,udp:"udplen-jumbo-late",tcp:"tcp-split"},profiles: ${JSON.stringify(
    profiles
  )},
