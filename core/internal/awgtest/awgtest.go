@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -95,7 +96,7 @@ func Start(t testing.TB, opts Options) *Server {
 		tunDevice = &farTun{Device: tunDevice, delay: opts.ExitDelay}
 	}
 	dev := device.NewDevice(tunDevice, bind, device.NewLogger(device.LogLevelSilent, ""))
-	t.Cleanup(dev.Close)
+	t.Cleanup(func() { awg.CloseNetstack(dev) })
 	// Port 0, and the one the system chose read back: choosing a free port
 	// first and binding it later races with every other test doing the same.
 	if err := dev.IpcSet("listen_port=0\n" + cfg.IPC()); err != nil {
@@ -193,7 +194,8 @@ func FreeUDPPort(t testing.TB) int {
 // farTun delivers packets for FarAddress to the server's stack late.
 type farTun struct {
 	tun.Device
-	delay time.Duration
+	pending sync.WaitGroup
+	delay   time.Duration
 }
 
 func (f *farTun) Write(bufs [][]byte, offset int) (int, error) {
@@ -202,7 +204,11 @@ func (f *farTun) Write(bufs [][]byte, offset int) (int, error) {
 		p := buf[offset:]
 		if len(p) >= 20 && p[0]>>4 == 4 && netip.AddrFrom4([4]byte(p[16:20])) == FarAddress {
 			late := append(make([]byte, offset), p...)
-			time.AfterFunc(f.delay, func() { _, _ = f.Device.Write([][]byte{late}, offset) })
+			f.pending.Add(1)
+			time.AfterFunc(f.delay, func() {
+				defer f.pending.Done()
+				_, _ = f.Device.Write([][]byte{late}, offset)
+			})
 			continue
 		}
 		now = append(now, buf)
@@ -213,6 +219,12 @@ func (f *farTun) Write(bufs [][]byte, offset int) (int, error) {
 		}
 	}
 	return len(bufs), nil
+}
+
+// Down уже дождался последнего Write, но его таймер может ещё не сработать.
+func (f *farTun) Close() error {
+	f.pending.Wait()
+	return f.Device.Close()
 }
 
 // delayedBind sends every packet late.

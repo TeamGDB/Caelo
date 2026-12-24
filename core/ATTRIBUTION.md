@@ -17,6 +17,7 @@ Consumed as published. Nothing below is copied into this tree.
 | [wireguard-windows](https://git.zx2c4.com/wireguard-windows/) | MIT | v1.0.1 | Only `tunnel/winipcfg`: addresses, routes, MTU and DNS on a Windows adapter through the IP Helper API. Used so that none of that is done by parsing the output of `netsh`, which prints in the machine's own language. |
 | [go-winio](https://github.com/Microsoft/go-winio) | MIT | v0.6.2 | Named pipes on Windows, with a security descriptor. The pipe is what decides who may drive the tunnel there. |
 | [GopherLua](https://github.com/yuin/gopher-lua) | MIT | v1.1.2 | Embedded Lua interpreter for shared datagram and stream profiles. |
+| [gozxing](https://github.com/makiuchi-d/gozxing) | MIT | v0.1.1 | Локальное чтение QR-кодов в SteamOS и OpenWrt. |
 
 ## zapret2
 

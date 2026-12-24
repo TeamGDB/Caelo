@@ -2,10 +2,24 @@ name: Core
 
 on:
   pull_request:
-    paths: ["core/**", ".github/workflows/core.yml"]
+    paths:
+      - "core/**"
+      - "packaging/decky/**"
+      - "packaging/openwrt/**"
+      - "scripts/*deck-router*"
+      - "scripts/*device*"
+      - "scripts/*router*"
+      - ".github/workflows/core.yml"
   push:
     branches: [main]
-    paths: ["core/**", ".github/workflows/core.yml"]
+    paths:
+      - "core/**"
+      - "packaging/decky/**"
+      - "packaging/openwrt/**"
+      - "scripts/*deck-router*"
+      - "scripts/*device*"
+      - "scripts/*router*"
+      - ".github/workflows/core.yml"
 
 permissions:
   contents: read
@@ -43,6 +57,32 @@ jobs:
             echo "==> $target"
             GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build ./internal/...
           done
+
+  devices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packaging/decky/package-lock.json
+      - name: Проверить установку, подписи, обновление и откат
+        working-directory: .
+        run: |
+          scripts/build-deck-router.sh
+          scripts/test-device-updates.sh
+          scripts/test-deck-router.sh
+      - name: Проверить панель в Chromium и WebKit
+        working-directory: .
+        run: |
+          packaging/decky/node_modules/.bin/playwright install --with-deps chromium webkit
+          node scripts/preview-router.mjs
+          node scripts/test-router-ui.cjs
 
   android:
     runs-on: ubuntu-latest

@@ -33,7 +33,7 @@ func TestTheMeterFindsTheRoundTripInRealTraffic(t *testing.T) {
 	}
 	meter := New()
 	dev := device.NewDevice(Wrap(system, meter), conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
-	defer dev.Close()
+	defer awg.CloseNetstack(dev)
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
 		t.Fatal(err)
 	}

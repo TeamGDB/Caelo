@@ -30,13 +30,14 @@ import (
 
 // Result is what a probe found out.
 type Result struct {
-	Endpoint   string        `json:"endpoint"`
-	MTU        int           `json:"mtu"`
-	Obfuscated bool          `json:"obfuscated"`
-	Status     string        `json:"status"`
-	Body       string        `json:"body"`
-	Elapsed    time.Duration `json:"-"`
-	ElapsedMs  int64         `json:"elapsed_ms"`
+	downloadMbps float64
+	Endpoint     string        `json:"endpoint"`
+	MTU          int           `json:"mtu"`
+	Obfuscated   bool          `json:"obfuscated"`
+	Status       string        `json:"status"`
+	Body         string        `json:"body"`
+	Elapsed      time.Duration `json:"-"`
+	ElapsedMs    int64         `json:"elapsed_ms"`
 	// LatencyMs is the round trip from here, through the server and out of
 	// its exit, to the nearest CDN: what a speed test run over the tunnel
 	// shows, and what the live ping on the main screen measures (#154, #156).
@@ -53,6 +54,7 @@ type Result struct {
 
 // Options configure a single probe run.
 type Options struct {
+	download bool
 	// Keep diagnostic HTTP requests on the selected target.
 	NoRedirect bool
 	// AWGBind lets the diagnostic client compare transports to the same peer.
@@ -153,7 +155,7 @@ func run(parent context.Context, configText string, opts Options, check *stabili
 		bind = conn.NewDefaultBind()
 	}
 	dev := device.NewDevice(rtt.Wrap(tunnel, meter), cfg.WrapBind(bind), clock.logger(diag.DeviceLogger()))
-	defer dev.Close()
+	defer awg.CloseNetstack(dev)
 
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
 		return nil, fmt.Errorf("configuring device: %w", err)
@@ -224,6 +226,14 @@ func runRegistered(parent context.Context, node protocol.Config, opts Options, c
 // requested check. A failed series never produces a usable Result.
 func runHTTP(parent context.Context, opts Options, check *stabilityCheck, transport *http.Transport, result Result, sources latencySources) (*Result, error) {
 	defer transport.CloseIdleConnections()
+	if opts.download {
+		speed, err := download(parent, transport)
+		if err != nil {
+			return nil, err
+		}
+		result.downloadMbps = speed
+		return &result, nil
+	}
 	client := &http.Client{Transport: transport}
 	if opts.AWGBind != nil || opts.NoRedirect || check != nil {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -350,4 +360,9 @@ func fetch(ctx context.Context, client *http.Client, url string) (string, string
 		return "", "", 0, fmt.Errorf("closing response: %w", closeErr)
 	}
 	return response.Status, strings.TrimSpace(string(body)), time.Since(started), nil
+}
+
+// RunContext прерывает проверку при смене сервера или закрытии плагина.
+func RunContext(ctx context.Context, config string, opts Options) (*Result, error) {
+	return run(ctx, config, opts, nil)
 }

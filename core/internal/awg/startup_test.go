@@ -14,6 +14,29 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
 )
 
+type closableBind struct{ fakeBind }
+
+func (b *closableBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) { return nil, port, nil }
+func (b *closableBind) Close() error                                         { return nil }
+
+func TestNoLateWriteAfterBindClose(t *testing.T) {
+	raw := new(closableBind)
+	b := selected().WrapBind(raw)
+	packets := [][]byte{{1}, {2}, {3}, make([]byte, 200)}
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Send(packets, nil); !errors.Is(err, net.ErrClosed) || len(raw.batches) != 0 {
+		t.Fatal("отправка после закрытия", err)
+	}
+	if _, _, err := b.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Send(packets, nil); err != nil || len(raw.batches) != 2 {
+		t.Fatal("повторное открытие", err)
+	}
+}
+
 type fakeBind struct {
 	conn.Bind
 	mu      sync.Mutex

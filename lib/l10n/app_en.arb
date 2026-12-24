@@ -552,7 +552,7 @@
     "placeholders": {
       "host": {
         "type": "String",
-        "example": "spider.gdb.team"
+        "example": "vpn.example.org"
       }
     }
   },
@@ -564,7 +564,7 @@
     "placeholders": {
       "host": {
         "type": "String",
-        "example": "spider.gdb.team"
+        "example": "vpn.example.org"
       }
     }
   },

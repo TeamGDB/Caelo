@@ -12,6 +12,7 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 
+	"github.com/TeamGDB/Caelo/core/internal/awg"
 	"github.com/TeamGDB/Caelo/core/internal/awgtest"
 )
 
@@ -92,7 +93,7 @@ func TestHandshakeClockTimesARealHandshake(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := device.NewDevice(serverTun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
-	defer server.Close()
+	defer awg.CloseNetstack(server)
 	if err := server.IpcSet(fmt.Sprintf(
 		"private_key=%s\nlisten_port=0\npublic_key=%s\nallowed_ip=%s/32\n",
 		serverKey, clientPublic, clientAddr,
@@ -110,7 +111,7 @@ func TestHandshakeClockTimesARealHandshake(t *testing.T) {
 	}
 	clock := newHandshakeClock()
 	client := device.NewDevice(clientTun, conn.NewDefaultBind(), clock.logger(&device.Logger{}))
-	defer client.Close()
+	defer awg.CloseNetstack(client)
 	if err := client.IpcSet(fmt.Sprintf(
 		"private_key=%s\npublic_key=%s\nendpoint=127.0.0.1:%d\nallowed_ip=%s/32\n",
 		clientKey, serverPublic, port, serverAddr,

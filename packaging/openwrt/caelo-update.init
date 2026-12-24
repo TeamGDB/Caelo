@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+USE_PROCD=1
+START=99
+STOP=9
+start_service() {
+    procd_open_instance
+    procd_set_param command /usr/lib/caelo-router/caelo-update openwrt-arm64
+    procd_set_param env GOMEMLIMIT=96MiB GOGC=50 GOMAXPROCS=2
+    procd_set_param respawn 3600 10 5
+    procd_close_instance
+}

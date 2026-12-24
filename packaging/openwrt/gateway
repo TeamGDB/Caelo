@@ -1,0 +1,225 @@
+#!/bin/sh
+# Отдельная пара интерфейсов, чтобы не менять существующие профили прошивки.
+set -eu
+umask 077
+dir=/etc/caelo-router
+ns=caelo-router
+host=caelo-host
+guest=caelo-wan
+local_ip=169.254.217.1
+peer_ip=169.254.217.2
+run=/var/run/caelo-router
+netdir=/etc/netns/$ns
+dnsfile=$netdir/resolv.conf
+dns_marker='# Caelo managed resolver'
+dns_source=/tmp/resolv.conf.d/resolv.conf.auto
+wan_name() {
+    ip -4 route show default | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}'
+}
+wan_dns() {
+    awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ {print $1,$2}' "$dns_source"
+}
+owns_dns() {
+    [ ! -L "$netdir" ] && [ -f "$dnsfile" ] && [ ! -L "$dnsfile" ] &&
+        [ "$(head -n 1 "$dnsfile")" = "$dns_marker" ]
+}
+# Внезапная потеря питания убирает netns из ядра, но не из /etc.
+# Не подменяем чужой resolv.conf или другие файлы пространства.
+check_dns() {
+    [ ! -L "$netdir" ] || return 1
+    [ -e "$netdir" ] || return 0
+    owns_dns && [ "$(ls -A "$netdir")" = resolv.conf ]
+}
+ready() {
+    [ -n "$(wan_name)" ] && [ -s "$dns_source" ] && [ -n "$(wan_dns)" ] &&
+        [ "$(cat /proc/sys/net/ipv4/ip_forward)" = 1 ]
+}
+nsrun() {
+    ip netns exec "$ns" "$@" || {
+        echo "Не удалось выполнить $1 в сети Caelo" >&2
+        return 1
+    }
+}
+# В OpenWrt независимая цепочка inet/fw4 может отвергнуть уже принятый
+# в iptables пакет. Разрешение действует только от veth шлюза к его WAN.
+fw4_handles() {
+    nft -a list chain inet fw4 forward 2>/dev/null |
+        awk '/comment "caelo-router-uplink"/ && /iifname "caelo-host"/ && $(NF-1)=="handle" {print $NF}'
+}
+# GL.iNet пересоздаёт цепочку forward при переключении VPN-профиля.
+# iifname работает и при загрузке до появления veth. Чужие файлы не трогаем.
+fw4_dir=/usr/share/nftables.d/chain-pre/forward
+fw4_file="$fw4_dir/92-caelo-router.nft"
+fw4_owned() {
+    [ -f "$fw4_file" ] && [ ! -L "$fw4_file" ] &&
+        grep -qxF '# Caelo managed uplink' "$fw4_file"
+}
+fw4_allow() {
+    case "$wan" in ''|*[!A-Za-z0-9._-]*) return 1;; esac
+    if [ -d /usr/share/nftables.d/chain-pre ]; then
+        mkdir -p "$fw4_dir"
+        if [ -e "$fw4_file" ] || [ -L "$fw4_file" ]; then
+            fw4_owned || return 1
+        fi
+        tmp=$(mktemp "$fw4_dir/.caelo.XXXXXX")
+        {
+            echo '# Caelo managed uplink'
+            printf 'iifname "%s" oifname "%s" ip saddr %s accept comment "caelo-router-uplink"\n' "$host" "$wan" "$peer_ip"
+        } >"$tmp"
+        if cmp -s "$tmp" "$fw4_file"; then
+            rm "$tmp"
+        else
+            mv "$tmp" "$fw4_file"
+        fi
+    fi
+    if [ -z "$(fw4_handles)" ]; then
+        nft insert rule inet fw4 forward iifname "\"$host\"" oifname "\"$wan\"" ip saddr "$peer_ip" accept comment '"caelo-router-uplink"'
+    fi
+    test -n "$(fw4_handles)"
+}
+rules() {
+    iptables -w 3 "$1" FORWARD -i "$host" -o "$wan" -s "$peer_ip" -j ACCEPT
+    iptables -w 3 "$1" FORWARD -o "$host" -i "$wan" -d "$peer_ip" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    iptables -w 3 -t nat "$1" POSTROUTING -o "$wan" -s "$peer_ip" -j MASQUERADE
+}
+down() {
+    [ -s "$run/wan" ] || return 0
+    wan=$(cat "$run/wan")
+    set +e
+    if fw4_owned; then rm "$fw4_file"; fi
+    if command -v nft >/dev/null; then
+        for handle in $(fw4_handles); do
+            nft delete rule inet fw4 forward handle "$handle"
+        done
+    fi
+    rules -D 2>/dev/null
+    ip rule del pref 91 from "$peer_ip/32" iif "$host" lookup main 2>/dev/null
+    ip link del "$host" 2>/dev/null
+    ip netns del "$ns" 2>/dev/null
+    rm -f "$run/wan"
+    if owns_dns; then
+        rm -f "$dnsfile"
+        rmdir "$netdir" 2>/dev/null
+    fi
+    set -e
+}
+setup() {
+    mkdir -p "$dir"
+    chmod 700 "$dir"
+    # Профиль не меняется при перезапуске или смене внешнего узла.
+    for file in server client panel.token; do
+        if [ ! -s "$dir/$file" ]; then
+            wg genkey > "$dir/$file.tmp"
+            mv "$dir/$file.tmp" "$dir/$file"
+        fi
+    done
+    {
+        echo '[Interface]'
+        printf 'PrivateKey = '; cat "$dir/client"
+        echo 'Address = 10.77.42.2/32'
+        echo 'MTU = 1420'
+        echo '[Peer]'
+        printf 'PublicKey = '; wg pubkey < "$dir/server"
+        echo "Endpoint = $peer_ip:51871"
+        echo 'AllowedIPs = 0.0.0.0/0'
+        echo 'PersistentKeepalive = 25'
+    } > "$dir/local.conf.tmp"
+    mv "$dir/local.conf.tmp" "$dir/local.conf"
+}
+up() {
+    [ "$(cat /proc/sys/net/ipv4/ip_forward)" = 1 ]
+    wan=$(wan_name)
+    [ -n "$wan" ]
+    if ip link show "$host" >/dev/null 2>&1 || ip netns list | grep -q "^$ns\b"; then
+        echo 'Имя интерфейса или сети занято' >&2
+        exit 1
+    fi
+    if ip rule show | grep -q '^91:'; then
+        echo 'Приоритет 91 уже занят' >&2
+        exit 1
+    fi
+    if ip -4 route show | grep -q '^169\.254\.217\.0/30 '; then exit 1; fi
+    check_dns
+    ready
+    mkdir -p "$run"
+    ip netns add "$ns"
+    echo "$wan" > "$run/wan"
+    trap 'down' EXIT
+    # DNS прошивки слушает loopback хоста, в новом пространстве он недоступен.
+    mkdir -p "$netdir"
+    resolver=$(wan_dns)
+    test -n "$resolver"
+    printf '%s\n%s\n' "$dns_marker" "$resolver" > "$dnsfile"
+    ip link add "$host" type veth peer name "$guest" netns "$ns"
+    ip addr add "$local_ip/30" dev "$host"
+    ip link set "$host" up
+    ip rule add pref 91 from "$peer_ip/32" iif "$host" lookup main
+    rules -I
+    if command -v nft >/dev/null && nft list chain inet fw4 forward >/dev/null 2>&1; then
+        fw4_allow
+    fi
+    nsrun ip link set lo up
+    nsrun ip addr add "$peer_ip/30" dev "$guest"
+    nsrun ip link set "$guest" up
+    nsrun ip route add default via "$local_ip" dev "$guest"
+    nsrun ip link add caelo-in type wireguard
+    nsrun wg set caelo-in private-key "$dir/server" listen-port 51871 peer "$(wg pubkey < "$dir/client")" allowed-ips 10.77.42.2/32
+    nsrun ip addr add 10.77.42.1/30 dev caelo-in
+    # Внутренний клиент видит только туннель. При обрыве запрет пересылки остаётся.
+    nsrun iptables -P FORWARD DROP
+    nsrun iptables -N CAELO_BYPASS
+    nsrun iptables -A FORWARD -i caelo-in -o "$guest" -s 10.77.42.2/32 -j CAELO_BYPASS
+    nsrun iptables -A FORWARD -i "$guest" -o caelo-in -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    nsrun iptables -t nat -A POSTROUTING -s 10.77.42.2/32 -o "$guest" -j MASQUERADE
+    nsrun iptables -A FORWARD -i caelo-in -o caelo0 -j ACCEPT
+    nsrun iptables -A FORWARD -i caelo0 -o caelo-in -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    nsrun iptables -t nat -A POSTROUTING -s 10.77.42.2/32 -o caelo0 -j MASQUERADE
+    nsrun iptables -P INPUT DROP
+    nsrun iptables -A INPUT -i lo -j ACCEPT
+    nsrun iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    nsrun iptables -A INPUT -i "$guest" -s "$local_ip" -p udp --dport 51871 -j ACCEPT
+    nsrun iptables -A INPUT -i "$guest" -s "$local_ip" -p tcp --dport 8792 -j ACCEPT
+    nsrun iptables -A INPUT -i caelo-in -p icmp --icmp-type echo-request -j ACCEPT
+    [ "$(nsrun cat /proc/sys/net/ipv4/ip_forward)" = 1 ] || nsrun sysctl -qw net.ipv4.ip_forward=1
+    nsrun ip link set caelo-in mtu 1420 up
+    trap - EXIT
+}
+# Ждём выдачи адреса в дочернем процессе procd. Загрузка остальных служб
+# продолжается даже с отключённым кабелем или долгим ответом DHCP.
+serve() {
+    if [ -s "$run/wan" ] && ip -n "$ns" link show caelo-in >/dev/null 2>&1; then
+        ip link show "$host" >/dev/null
+    else
+        while ! ready; do sleep 3; done
+        up
+    fi
+    exec ip netns exec "$ns" /usr/lib/caelo-router/caelo-agent -router -data "$dir"
+}
+lan() {
+    while :; do
+        if state=$(ubus call network.interface.lan status 2>/dev/null); then
+            device=$(echo "$state" | jsonfilter -e '@.l3_device' || :)
+            addr=$(echo "$state" | jsonfilter -e '@["ipv4-address"][0].address' || :)
+            mask=$(echo "$state" | jsonfilter -e '@["ipv4-address"][0].mask' || :)
+            if [ -n "$device" ] && [ -n "$addr" ] && [ -n "$mask" ] &&
+                [ -s /etc/nginx/nginx.cer ] && [ -s /etc/nginx/nginx.key ]; then
+                exec /usr/lib/caelo-router/caelo-lan -lan "$addr/$mask" -iface "$device" -cert /etc/nginx/nginx.cer -key /etc/nginx/nginx.key
+            fi
+        fi
+        sleep 3
+    done
+}
+case "${1:-}" in
+    prepare) setup ;;
+    serve) serve ;;
+    lan) lan ;;
+    up) setup; up ;;
+    down) down ;;
+    sync-fw4)
+        wan=$(cat "$run/wan")
+        ip link show "$host" >/dev/null
+        ip -n "$ns" link show "$guest" >/dev/null
+        fw4_allow
+        ;;
+    *) exit 2 ;;
+esac

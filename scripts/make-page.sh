@@ -27,6 +27,8 @@ rows() {
   local specs=(
     "macos-dmg|macOS|Disk image, signed and notarised. Drag Caelo into Applications."
     "windows-setup-x64|Windows|Installer for 64-bit Windows. See the note below."
+    "steamos-x64|Steam Deck|Decky и системная служба для SteamOS."
+    "openwrt-arm64|OpenWrt|Шлюз для роутеров ARM64."
     "linux-appimage-x64|Linux|AppImage — one file, runs anywhere, installs nothing."
     "android-arm64-v8a|Android|Most phones from the last several years."
     "android-universal|Android (any)|Larger, but works on every architecture."
@@ -129,6 +131,8 @@ cat > "$PAGES/index.html" <<HTML
 
   <h2>Download — $VERSION (build $BUILD)</h2>
 $(rows)
+
+  <p><a href="https://github.com/TeamGDB/Caelo/blob/main/docs/deck-router.md">Установка Steam Deck и OpenWrt</a></p>
 
   <h2>About the Windows build</h2>
   <p class="warn">

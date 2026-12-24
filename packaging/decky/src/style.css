@@ -1,0 +1,288 @@
+.cld-ui {
+  --fg: #f0f4f9;
+  --muted: #a9bccb;
+  --panel: #1b2835;
+  --line: #354653;
+  --ice: #8ed8fa;
+  --mint: #72e6be;
+  color: var(--fg);
+  font-size: 17px;
+  line-height: 1.28;
+  padding: 8px 20px 24px;
+  font-weight: 450;
+}
+.cld-ui[data-theme="light"] {
+  --fg: #152e38;
+  --muted: #415f6f;
+  --panel: #e5f1f3;
+  --line: #aec8d2;
+  --ice: #295973;
+  --mint: #126e5d;
+  background: #cbdfe7;
+}
+.cld-ui * {
+  box-sizing: border-box;
+}
+.cld-ui .cl-btn {
+  background: var(--panel) !important;
+  color: var(--fg) !important;
+  display: flex !important;
+  align-items: center !important;
+  text-align: left !important;
+  min-width: 0 !important;
+  min-height: 56px !important;
+  width: 100% !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  margin: 8px 0 !important;
+  box-shadow: none !important;
+  padding: 12px 15px !important;
+  font: inherit !important;
+  line-height: 1.25 !important;
+  transition: box-shadow 0.12s;
+}
+.cld-ui .cl-btn:before,
+.cld-ui .cl-btn:after {
+  display: none !important;
+}
+.cld-ui .cl-btn:focus-visible,
+.cld-ui .cl-btn.gpfocus {
+  box-shadow: 0 0 0 3px #a4dffc !important;
+}
+.cld-ui .cl-btn:disabled {
+  opacity: 0.55;
+}
+.cld-ui .cl-btn.cl-primary {
+  background: var(--ice) !important;
+  color: #0c2432 !important;
+  justify-content: center !important;
+  font-weight: 650 !important;
+}
+.cld-ui .cl-btn.cl-primary > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.cld-ui[data-theme="light"] .cl-btn.cl-primary {
+  color: white !important;
+}
+.cld-ui .cl-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background-size: 100% 100%;
+  height: 238px;
+  padding: 10px;
+  border-radius: 17px;
+  margin: 4px 0 12px;
+  color: #f5fbff;
+  text-align: center;
+  overflow: hidden;
+}
+.cld-ui .cl-hero.cl-up {
+  box-shadow: inset 0 0 0 1px #66d6ba42;
+}
+.cld-ui .cl-hero .cl-btn {
+  margin: 8px 0 18px !important;
+  width: 91px !important;
+  height: 91px !important;
+  border-radius: 50% !important;
+  justify-content: center !important;
+  background: #10293ce6 !important;
+  color: #c5edff !important;
+  border: 2px solid currentColor !important;
+  box-shadow:
+    0 0 0 8px #bddff51a,
+    0 0 0 16px #a3e6ff10 !important;
+}
+.cld-ui .cl-hero.cl-up .cl-btn {
+  color: #8cfbd6 !important;
+  background: #103e3eeb !important;
+  box-shadow:
+    0 0 0 8px #87ffde25,
+    0 0 0 16px #87ffde11,
+    0 0 40px #5effc54d !important;
+}
+.cld-ui .cl-hero .cl-btn.gpfocus,
+.cld-ui .cl-hero .cl-btn:focus-visible {
+  outline: 3px solid white !important;
+  outline-offset: 6px;
+}
+.cld-ui .cl-hero b {
+  font-size: 25px;
+  line-height: 1.25;
+  text-shadow: 0 1px 5px #0008;
+  font-weight: 650;
+}
+.cld-ui .cl-hero small {
+  color: #c6d6e3;
+  font-size: 16px;
+  margin-top: 3px;
+}
+.cld-ui .cl-stats {
+  display: flex;
+  text-align: center;
+  padding: 11px 0 14px;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.cld-ui .cl-stats > div {
+  flex: 1;
+  min-width: 0;
+}
+.cld-ui .cl-stats > div + div {
+  border-left: 1px solid var(--line);
+}
+.cld-ui .cl-stats small {
+  margin-bottom: 5px;
+}
+.cld-ui .cl-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  width: 100%;
+}
+.cld-ui .cl-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.cld-ui .cl-icon {
+  color: var(--ice);
+  width: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+}
+.cld-ui small {
+  font-weight: 400;
+  display: block;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.cld-ui .cl-note {
+  font-size: 15px;
+  color: var(--muted);
+  margin: 10px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cld-ui .cl-accent {
+  color: var(--mint);
+}
+.cld-ui .cl-label {
+  font-size: 14px;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 14px 0 6px;
+}
+.cld-ui .cl-warning {
+  color: #ffbd9b;
+}
+.cld-ui .cl-log {
+  white-space: pre-line;
+  font-size: 15px;
+  color: var(--muted);
+  margin: 12px 0;
+}
+.cld-ui .cl-arrow {
+  margin-left: auto;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+}
+.cld-ui .cl-path {
+  font-size: 15px;
+  color: var(--muted);
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  align-items: center;
+  margin-top: 16px;
+}
+/* В игровом режиме Steam масштабирует панель на 150%. На первом экране
+   оставляем место для выбора сервера, маршрутов и настроек. */
+.cld-ui {
+  font-size: 14px;
+  padding: 3px 16px 10px;
+}
+.cld-ui .cl-btn {
+  min-height: 40px !important;
+  margin: 6px 0 !important;
+  padding: 7px 10px !important;
+  border-radius: 9px !important;
+}
+.cld-ui .cl-hero {
+  height: 154px;
+  border-radius: 13px;
+  margin: 2px 0 5px;
+}
+.cld-ui .cl-hero .cl-btn {
+  width: 63px !important;
+  height: 63px !important;
+  margin: 8px 0 14px !important;
+  padding: 0 !important;
+}
+.cld-ui .cl-hero .cl-btn svg {
+  width: 29px;
+  height: 29px;
+}
+.cld-ui .cl-hero b {
+  font-size: 19px;
+}
+.cld-ui .cl-hero small {
+  font-size: 13px;
+  margin-top: 1px;
+}
+.cld-ui .cl-stats {
+  padding: 7px 0 6px;
+  font-size: 13px;
+}
+.cld-ui .cl-stats small {
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+.cld-ui .cl-stats svg {
+  vertical-align: -1px;
+}
+.cld-ui small,
+.cld-ui .cl-note,
+.cld-ui .cl-log {
+  font-size: 12px;
+}
+.cld-ui .cl-row {
+  gap: 9px;
+}
+.cld-ui .cl-icon {
+  width: 20px;
+  font-size: 16px;
+}
+.cld-ui .cl-label {
+  font-size: 11px;
+}
+.cld-ui .cl-arrow {
+  font-size: 12px;
+}
+.cld-ui .cl-btn.cl-primary {
+  min-height: 44px !important;
+}
+
+.cld-ui [data-mode][data-active="true"] .cl-btn {
+  background: color-mix(in srgb, var(--panel) 82%, var(--ice)) !important;
+}
+.cld-ui [data-mode][data-active="true"] .cl-arrow {
+  color: var(--ice);
+  font-size: 18px;
+}
+.cld-ui [data-mode] .cl-body {
+  font-size: 13.5px;
+}

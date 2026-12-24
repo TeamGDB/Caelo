@@ -96,6 +96,8 @@ the next time you connect from Caelo. Tunnel DNS keeps its route.
 | **iOS** | NetworkExtension packet tunnel | the whole device |
 | **Linux** | privileged service from the deb or rpm; in-process otherwise | the whole machine, or this process |
 | **Windows** | Windows service or portable client | the whole machine with the service, only Caelo in the portable build |
+| **[Steam Deck](docs/deck-router.md)** | Decky и служба SteamOS | вся консоль или выбранные маршруты |
+| **[OpenWrt ARM64](docs/deck-router.md)** | локальный WireGuard и шлюз Caelo | выбранные устройства |
 
 ## Architecture
 

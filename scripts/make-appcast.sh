@@ -197,6 +197,8 @@ json_entry() {
     "android-armeabi-v7a:Caelo-$VERSION-android7+-armeabi-v7a.apk" \
     "android-x86_64:Caelo-$VERSION-android7+-x86_64.apk" \
     "android-universal:Caelo-$VERSION-android7+-universal.apk" \
+    "steamos-x64:Caelo-SteamOS.tar.gz" \
+    "openwrt-arm64:Caelo-OpenWrt-arm64.tar.gz" \
     "linux-appimage-x64:Caelo-$VERSION-linux-x64.AppImage" \
     "macos-dmg:Caelo-$VERSION-macos.dmg" \
     "windows-setup-x64:Caelo-$VERSION-windows-x64-setup.exe"

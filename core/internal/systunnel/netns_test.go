@@ -132,3 +132,35 @@ func TestNetnsDesktopTunnelReportsTheLiveRoundTrip(t *testing.T) {
 		t.Fatalf("server saw %d requests, want 5: nothing extra is sent", server.Requests())
 	}
 }
+
+// SteamOS удаляет маршрут к узлу при засыпании Wi-Fi. Туннель и маршрут
+// по умолчанию в этот момент ещё существуют.
+func TestNetnsLostEndpoint(t *testing.T) {
+	network(t)
+	server := awgtest.Start(t, awgtest.Options{Obfuscation: awgtest.Obfuscation})
+	raw := strings.Replace(server.ClientConfig, "Endpoint = 127.0.0.1:", "Endpoint = "+serverHost+":", 1)
+	raw = strings.Replace(raw, "AllowedIPs = 10.154.0.0/16", "AllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25", 1)
+	ctrl := NewGateway()
+	for _, replace := range []bool{false, true} {
+		if _, err := ctrl.Start(raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := exec.Command("ip", "route", "del", serverHost+"/32").Run(); err != nil {
+			t.Fatal(err)
+		}
+		if replace {
+			if err := exec.Command("ip", "route", "add", serverHost+"/32", "dev", "uplink").Run(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := ctrl.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		if replace {
+			b, err := exec.Command("ip", "route", "show", "exact", serverHost+"/32").Output()
+			if err != nil || !strings.Contains(string(b), "dev uplink") {
+				t.Fatal("не сохранился чужой маршрут")
+			}
+		}
+	}
+}

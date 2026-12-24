@@ -216,3 +216,7 @@ Caelo построен на [AmneziaWG](https://github.com/amnezia-vpn/amneziawg
 [Xray-core](https://github.com/XTLS/Xray-core); что откуда взято — в
 [ATTRIBUTION.md](ATTRIBUTION.md). Ни один из проектов не поддерживает Caelo и не связан с
 ним.
+
+## Steam Deck и OpenWrt
+
+[Установка, маршруты для игр и локальный WireGuard](docs/deck-router.md) в тестовых сборках.
