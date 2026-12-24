@@ -3,6 +3,8 @@
 set -eu
 [ -e /.dockerenv ]
 [ "$(ls /sys/class/net)" = lo ]
+stage=setup
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "Сбой проверки шлюза на этапе $stage" >&2; fi' EXIT
 ip link set lo up
 ip link add testwan type dummy
 ip addr add 192.0.2.1/24 dev testwan
@@ -19,12 +21,14 @@ nft add table inet fw4
 nft 'add chain inet fw4 forward { type filter hook forward priority 0; policy drop; }'
 nft add rule inet fw4 forward ct state established,related accept
 nft list chain inet fw4 forward >/tmp/forward.before
+stage=foreign-directory
 # Чужой каталог нельзя затирать даже при включённом автозапуске.
 mkdir -p /etc/netns/caelo-router
 dns=/etc/netns/caelo-router/resolv.conf
 echo 'nameserver 192.0.2.54' >"$dns"
 if /test/gateway up; then exit 1; fi
 grep -qx 'nameserver 192.0.2.54' "$dns"
+stage=cold-start
 # В имитации холодной загрузки остаётся только старый файл в /etc.
 printf '# Caelo managed resolver\nnameserver 192.0.2.54\n' >"$dns"
 mkdir -p /usr/lib/caelo-router
@@ -37,14 +41,18 @@ sleep 1
 kill -0 "$boot"
 if ip link show caelo-host 2>/dev/null; then exit 1; fi
 ip route add default via 192.0.2.254
+stage=waiting-for-wan
 for i in 1 2 3 4 5 6; do
+    if ! kill -0 "$boot" 2>/dev/null; then wait "$boot" || exit 1; fi
     if ip -n caelo-router link show caelo-in 2>/dev/null | grep -q 'state UNKNOWN'; then break; fi
     sleep 1
 done
+stage=agent-start
 test -s "$r/agent.json" || sleep 1
 test -s "$r/agent.json"
 kill "$boot"
 wait "$boot"
+stage=fw4
 # При переключении профиля GL.iNet заново строит цепочку forward.
 test -s "$include"
 /test/gateway sync-fw4
@@ -61,12 +69,14 @@ test "$(nft list chain inet fw4 forward |grep -c caelo-router-uplink)" = 1
 nft list chain inet fw4 forward |grep -q 'iifname "caelo-host" oifname "testwan" ip saddr 169.254.217.2 accept comment "caelo-router-uplink"'
 net grep -qx 'nameserver 192.0.2.53' /etc/resolv.conf
 sha256sum "$r/local.conf" >/tmp/wg.before
+stage=local-wg
 ip link add localtest type wireguard
 grep -vE '^(Address|MTU)' "$r/local.conf" > /tmp/wg
 wg setconf localtest /tmp/wg
 ip addr add 10.77.42.2/30 dev localtest
 ip link set localtest up
 ping -q -c 1 -W 2 10.77.42.1
+stage=restart
 # Восстановление процесса не пересоздаёт работающий WireGuard.
 /test/gateway serve &
 pid=$!
@@ -78,6 +88,7 @@ net iptables -C FORWARD -i caelo-in -o caelo0 -j ACCEPT
 net iptables -S FORWARD |grep -q '^-P FORWARD DROP'
 kill "$pid"
 wait "$pid"
+stage=traffic
 /test/fixture -test.run '^TestGatewayFixture$' &
 fixture=$!
 for i in 1 2 3 4 5; do [ ! -s /tmp/test-state.json ] || break; sleep 1; done
@@ -102,11 +113,13 @@ nft list chain inet fw4 forward |grep -q 'iifname "caelo-host" oifname "testwan"
 net grep -qx 'nameserver 192.0.2.53' /etc/resolv.conf
 kill "$pid"
 wait "$pid"
+stage=stop
 /test/gateway down
 [ ! -e "$include" ]
 nft list chain inet fw4 forward | cmp - /tmp/forward.before
 if ip link show caelo-host 2>/dev/null; then exit 1; fi
 if iptables-save | grep -q caelo-host; then exit 1; fi
+stage=recovery
 /test/gateway up
 sha256sum -c /tmp/wg.before
 wg setconf localtest /tmp/wg

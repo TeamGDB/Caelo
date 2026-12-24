@@ -34,7 +34,12 @@ ready() {
     [ -n "$(wan_name)" ] && [ -s "$dns_source" ] && [ -n "$(wan_dns)" ] &&
         [ "$(cat /proc/sys/net/ipv4/ip_forward)" = 1 ]
 }
-nsrun() { ip netns exec "$ns" "$@"; }
+nsrun() {
+    ip netns exec "$ns" "$@" || {
+        echo "Не удалось выполнить $1 в сети Caelo" >&2
+        return 1
+    }
+}
 # В OpenWrt независимая цепочка inet/fw4 может отвергнуть уже принятый
 # в iptables пакет. Разрешение действует только от veth шлюза к его WAN.
 fw4_handles() {
@@ -158,7 +163,8 @@ up() {
     nsrun ip link set "$guest" up
     nsrun ip route add default via "$local_ip" dev "$guest"
     nsrun ip link add caelo-in type wireguard
-    nsrun wg set caelo-in private-key "$dir/server" listen-port 51871 peer "$(wg pubkey < "$dir/client")" allowed-ips 10.77.42.2/32
+    # Ключ открывает владелец закрытого каталога до перехода в netns.
+    nsrun wg set caelo-in private-key /dev/stdin listen-port 51871 peer "$(wg pubkey < "$dir/client")" allowed-ips 10.77.42.2/32 < "$dir/server"
     nsrun ip addr add 10.77.42.1/30 dev caelo-in
     # Внутренний клиент видит только туннель. При обрыве запрет пересылки остаётся.
     nsrun iptables -P FORWARD DROP
