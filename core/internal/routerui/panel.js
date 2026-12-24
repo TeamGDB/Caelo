@@ -12,6 +12,7 @@ const paths = {
   exit: "M10 4H4v16h6 M10 12h12l-5-5m0 10 5-5",
   down: "M19 5 5 19V8m0 11h11",
   up: "M5 19 19 5H8m11 0v11",
+  speed: "M3 19a10 10 0 1 1 18 0H3z M12 14l4-6 M5 13h1 M12 5v1 M18 13h1 M7 8l1 1",
   signal: "M4 20v-3m5 3v-8m5 8V8m5 12V4",
   power: "M12 2v10M6 5a9.3 9.3 0 1 0 12 0",
   router: "M3 13h18v7H3zM6 16.5h.2M10 16.5h.2M16 16.5h2 M5 13V5m14 8V5 M9 6q3-3 6 0 M11 9q1-1 2 0",
@@ -132,19 +133,31 @@ function item(i, name, sub, end, attr = "") {
     "</span></button>"
   );
 }
-function serverItem(n, s) {
+function serverItem(n, s, detail = false) {
   const chosen = n.id === (s.activeId || s.selected);
   const latency = n.probe || (s.activeId === n.id && s.up ? s.ping : 0);
-  return item(
+  const speed = detail && n.mbps > 0
+    ? " · " + n.mbps.toFixed(1) + t(" Мбит/с", " Mbps") + " · " + new Date(n.speedAt * 1000).toLocaleString(english ? "en" : "ru", {dateStyle: "short", timeStyle: "short"})
+    : "";
+  const row = item(
     flag(n.country),
     n.name,
-    n.kind + (current === "servers" && n.description ? " · " + n.description : ""),
+    n.kind + (detail && n.description ? " · " + n.description : "") + speed,
     (latency > 0 ? Number(latency) + t(" мс", " ms") : latency < 0 ? "—" : "") +
       (chosen ? '<span class="checked">' + icon("check") + "</span>" : icon("next")),
     'data-node="' + esc(n.id) + '"',
   );
+  if (!detail) return row;
+  const canTest = !n.pending && (!s.wanted || (s.up && n.id === s.activeId && s.mode === "off"));
+  const label = esc(t("Замерить скорость", "Test speed") + " · " + n.name);
+  return '<div class="serverRow">' + row +
+    (canTest ? '<button class="speedBtn" aria-label="' + label + '" title="' + label + '" data-speed="' + esc(n.id) + '"' +
+      (s.running ? " disabled" : "") + ">" + icon("speed") + '</button>' : "") + "</div>";
 }
 function renderServers(s) {
+  text("speedHint", s.wanted && s.mode !== "off"
+    ? t("Замер скорости доступен при отключённом VPN или в режиме «Весь трафик».", "To test speed, disconnect or use All traffic mode.")
+    : t("Спидометр запускает загрузку 10 МиБ через выбранный сервер. При подключении доступен только активный сервер.", "The speedometer downloads 10 MiB through that server. While connected, only the active server can be tested."));
   const q = el("search").value.toLowerCase();
   const byActive = [...s.choices].sort(
     (a, b) => Number(b.id === (s.activeId || s.selected)) - Number(a.id === (s.activeId || s.selected)),
@@ -171,7 +184,7 @@ function renderServers(s) {
     ) +
     s.choices
       .filter((n) => (n.name + " " + n.kind).toLowerCase().includes(q))
-      .map((n) => serverItem(n, s))
+      .map((n) => serverItem(n, s, true))
       .join("");
 }
 function choices(s) {
@@ -266,7 +279,7 @@ function choices(s) {
   for (const k of ["probe", "discover"]) el(k).disabled = s.wanted || s.running || !s.selected;
   el("all").disabled = s.running || s.wanted || !s.choices.length;
   el("health").disabled = el("verify").disabled = !s.choices.length || s.running;
-  el("power").disabled = s.running;
+  el("power").disabled = s.running && !s.wanted;
   el("task").hidden = !s.running;
   text("progress", s.trial);
   el("locked").hidden = !s.wanted || !["routes", "mask", "profiles", "servers"].includes(current);
@@ -445,6 +458,7 @@ document.addEventListener("click", (e) => {
     }
     send("select", d.node);
   }
+  if (d.speed && confirm(t("Загрузить 10 МиБ через этот сервер для замера скорости?", "Download 10 MiB through this server for a speed test?"))) send("speed", d.speed);
   if (d.rename) {
     const v = prompt(t("Название", "Name"));
     if (v) send("rename", d.rename, v);

@@ -62,6 +62,9 @@ type tunnel interface {
 }
 
 type agent struct {
+	speeds                           map[string]speedResult
+	measuring                        bool
+	speedTest                        func(context.Context, string, bool) (float64, error)
 	tested                           string
 	validUntil                       time.Time
 	activeProfile                    string
@@ -96,7 +99,7 @@ func openAgent(dir, platform string, ctrl tunnel) (*agent, error) {
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("private directory required")
 	}
-	a := &agent{file: filepath.Join(dir, "agent.json"), ctrl: ctrl, test: checkTCP, internet: online}
+	a := &agent{file: filepath.Join(dir, "agent.json"), ctrl: ctrl, test: checkTCP, internet: online, speedTest: measureSpeed}
 	data, err := os.ReadFile(a.file)
 	if os.IsNotExist(err) {
 		var id [20]byte
@@ -212,10 +215,14 @@ func (a *agent) snapshot(problem string) view {
 	}
 	all := a.cfg.all()
 	if a.cfg.Selected != "" && find(all, a.cfg.Selected).ID == "" {
-		v.Choices = append(v.Choices, choice{ID: a.cfg.Selected, Name: "Недоступен", Kind: "Выберите другой сервер"})
+		v.Choices = append(v.Choices, choice{ID: a.cfg.Selected, Name: "Недоступен", Kind: "Выберите другой сервер", Pending: true})
 	}
 	for _, n := range all {
 		n.Probe = a.probes[n.ID]
+		n.Pending = n.Config == ""
+		if measurement, ok := a.speeds[n.ID]; ok && measurement.config == key("speed", n.Config) {
+			n.Mbps, n.SpeedAt = measurement.mbps, measurement.at
+		}
 		n.Profile = a.cfg.Picks[n.ID]
 		v.Choices = append(v.Choices, n.choice)
 	}
@@ -244,7 +251,10 @@ func (a *agent) request(ctx context.Context, r command) view {
 func (a *agent) do(ctx context.Context, r command) string {
 	c := a.cfg
 	const writeFailed = "Не удалось сохранить настройки"
-	if a.cancel != nil && r.Action != "status" && r.Action != "cancel" {
+	if a.cancel != nil && r.Action == "off" && a.measuring {
+		a.cancel()
+	}
+	if a.cancel != nil && r.Action != "status" && r.Action != "cancel" && !(a.measuring && r.Action == "off") {
 		return "Сначала завершите проверку"
 	}
 	if len(r.Value) > 6<<20 || len(r.Check) > 128 {
@@ -258,6 +268,8 @@ func (a *agent) do(ctx context.Context, r command) string {
 			a.cancel()
 		}
 		return ""
+	case "speed":
+		return a.beginSpeed(r.Value)
 	case "health":
 		if !a.wanted {
 			return "VPN выключен"
@@ -340,6 +352,7 @@ func (a *agent) do(ctx context.Context, r command) string {
 			a.events = nil
 			a.preview = nil
 			a.probes = nil
+			a.speeds = nil
 			a.trial = ""
 		case "select":
 			n := find(c.all(), r.Value)
@@ -563,6 +576,9 @@ func (a *agent) tick(ctx context.Context) {
 	defer a.mu.Unlock()
 	now := time.Now()
 	a.changed(now, suspended(), uplink())
+	if a.measuring && a.link.recovering && a.cancel != nil {
+		a.cancel()
+	}
 	if a.cancel != nil {
 		return
 	}

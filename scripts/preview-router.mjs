@@ -19,7 +19,7 @@ const data={
  mode:"only",routes:"10.20.30.5",check:"10.20.30.5:25565",language:"ru",theme:"dark",daily:true,
  sources:["example.org"],lists:[{name:"Игровые серверы",count:3,enabled:true,remote:false}],
  choices:[
- {id:"a",name:"Хельсинки",kind:"AmneziaWG",country:"FI",probe:36},
+ {id:"a",name:"Хельсинки",kind:"AmneziaWG",country:"FI",probe:36,mbps:124.6,speedAt:now-48},
  {id:"b",name:"Франкфурт",kind:"VLESS · Vision",country:"DE",probe:48},
  {id:"c",name:"Амстердам",kind:"VLESS · XHTTP",country:"NL",probe:54},
  {id:"d",name:"Варшава",kind:"AmneziaWG",country:"PL",probe:58}],
@@ -41,6 +41,7 @@ window.fetch=async(_,options)=>{
  else if(a==="select"){s.selected=v;s.active=""}
  else if(a==="language"||a==="theme")s[a]=v;
  else if(a==="daily"||a==="startup"||a==="log")s[a==="startup"?"autoStart":a==="log"?"logging":a]=v==="on";
+ else if(a==="speed"){const n=s.choices.find(x=>x.id===v);n.mbps=124.6;n.speedAt=Math.floor(Date.now()/1000)}
  else if(a==="clear")s.events=[];
  else if(a==="engine")s.activeEngine=s.engine=v;
  else if(a==="gateway-mtu")s.gatewayMTU=Number(v);

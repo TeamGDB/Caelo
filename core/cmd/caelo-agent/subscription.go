@@ -25,14 +25,17 @@ const limit = 4 << 20
 
 // Публичная часть ответа никогда не содержит ссылку, конфиг или ключ устройства.
 type choice struct {
-	Country     string `json:"country,omitempty"`
-	Description string `json:"description,omitempty"`
-	Local       bool   `json:"local,omitempty"`
-	Probe       int64  `json:"probe,omitempty"`
-	Profile     string `json:"profile,omitempty"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
+	Pending     bool    `json:"pending,omitempty"`
+	Mbps        float64 `json:"mbps,omitempty"`
+	SpeedAt     int64   `json:"speedAt,omitempty"`
+	Country     string  `json:"country,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Local       bool    `json:"local,omitempty"`
+	Probe       int64   `json:"probe,omitempty"`
+	Profile     string  `json:"profile,omitempty"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"`
 }
 
 type node struct {
