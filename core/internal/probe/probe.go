@@ -351,3 +351,8 @@ func fetch(ctx context.Context, client *http.Client, url string) (string, string
 	}
 	return response.Status, strings.TrimSpace(string(body)), time.Since(started), nil
 }
+
+// RunContext прерывает проверку при смене сервера или закрытии плагина.
+func RunContext(ctx context.Context, config string, opts Options) (*Result, error) {
+	return run(ctx, config, opts, nil)
+}

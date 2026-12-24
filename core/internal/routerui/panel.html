@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caelo · OpenWrt</title>
+<style>/*PANEL_CSS*/</style>
+</head>
+<body>
+<div id="login">
+ <form id="auth" class="card" method="post" hidden>
+  <div class="brand"><span class="logo"></span>Caelo</div>
+  <h1 data-en="Connect to router">Вход в панель</h1>
+  <input type="hidden" name="username" value="root" autocomplete="username">
+  <label for="token" id="credentialLabel" data-en="Router admin password">Пароль администратора роутера</label>
+  <div class="password">
+   <input type="password" id="token" name="password" maxlength="1024" autocomplete="current-password" required>
+   <button id="reveal" type="button" aria-label="Показать пароль" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+      <path d="M2 12 Q12 -3 22 12 Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.1"/><path id="eyeLine" hidden d="M4 4L20 20"/>
+    </svg>
+   </button>
+  </div>
+  <label class="switch" id="rememberLabel"><span data-en="Remember this device for 30 days">Запомнить на 30 дней</span><input id="remember" type="checkbox"></label>
+  <small id="authError" role="alert" hidden></small>
+  <button id="enter" class="primary" data-en="Sign in">Войти</button>
+  <button id="sso" type="button" class="text" data-en="Sign in via GL.iNet">Войти через GL.iNet</button>
+ </form>
+</div>
+<div id="offline" hidden><section class="card"><div class="brand"><span class="logo"></span>Caelo</div>
+<h1>Шлюз недоступен</h1><p>Панель работает. Проверьте подключение или запустите службу Caelo.</p>
+<button class="primary wide" id="startGateway">Запустить шлюз</button>
+<button class="wide" id="retryGateway">Проверить ещё раз</button>
+<button class="wide" id="leaveOffline">Выйти</button></section></div>
+<div id="app" hidden>
+ <aside>
+  <div class="brand"><span class="logo"></span>Caelo</div>
+  <nav id="nav"></nav>
+  <footer><span class="logo small"></span><span>OpenWrt <small id="version"></small></span><button id="leave" class="icon" title="Выйти" data-icon="exit"></button></footer>
+ </aside>
+ <main>
+  <header><div><div class="eyebrow" data-en="ROUTER">МАРШРУТИЗАТОР</div><h1 id="pageTitle"></h1></div>
+   <div class="tools"><small id="demo" hidden>Демонстрация</small><button class="icon" data-page="settings" title="Настройки" data-icon="settings"></button></div></header>
+  <div id="home" class="page">
+   <div id="hero">
+    <div><div class="badge"><i></i><span id="state"></span></div>
+     <h2 id="server"></h2>
+     <div id="subline"></div>
+    </div>
+    <button id="power"><span data-icon="power"></span><b id="act"></b></button>
+   </div>
+   <div class="grid">
+    <section class="card" id="traffic">
+     <h3><span data-en="Traffic">Трафик</span><small data-en="Last minute">За минуту</small></h3>
+     <div class="metrics">
+      <div><small><span data-icon="down"></span><span data-en="Download">Приём</span></small><strong id="down"></strong></div>
+      <div><small><span data-icon="up"></span><span data-en="Upload">Отдача</span></small><strong id="up"></strong></div>
+      <div><small><span data-icon="signal"></span><span data-en="Latency">Пинг</span></small><strong id="ping"></strong></div>
+     </div>
+     <svg id="chart" viewBox="0 0 540 94" preserveAspectRatio="none" role="img" aria-label="Трафик за минуту">
+      <defs><linearGradient id="tint" x2="0" y2="1"><stop stop-color="#65dcb9" stop-opacity=".28"/><stop offset="1" stop-color="#65dcb9" stop-opacity="0"/></linearGradient></defs>
+      <path d="M0 6H540M0 33H540M0 60H540M0 87H540" stroke="currentColor" stroke-dasharray="3 5" opacity=".19"/>
+      <path id="fill" fill="url(#tint)"/><path id="rx" stroke="#61ddbb"/><path id="tx" stroke="#79aef5"/>
+     </svg>
+     <div class="total"><small id="total"></small><small id="duration"></small></div>
+    </section>
+    <section class="card" id="chain">
+     <h3 data-en="Connection path">Путь трафика</h3>
+     <div class="hop"><span class="symbol" data-icon="router"></span><div><b data-en="Local WireGuard">Локальный WG</b><small id="wg"></small></div><i id="wgDot"></i></div>
+     <div class="hop"><span class="symbol" data-icon="globe"></span><div><b data-en="VPN tunnel">Внешний VPN</b><small id="external"></small></div><i id="vpnDot"></i></div>
+     <button id="health" class="wide" data-en="Test connection">Проверить связь</button>
+    </section>
+    <section class="card" id="quick"><h3><span data-en="Servers">Серверы</span><button data-page="servers" class="text" data-en="View all →">Все серверы →</button></h3><div id="quickList"></div></section>
+    <section class="card" id="summary"><h3 data-en="Quick settings">Быстрые настройки</h3><div id="shortcuts"></div></section>
+   </div>
+  </div>
+  <div class="page" hidden id="servers"><section class="card">
+    <div class="flex"><input type="search" id="search" placeholder="Поиск сервера"><button id="all" data-en="Test all">Проверить все</button></div>
+    <div id="serverList"></div>
+  </section></div>
+  <div class="page pair" id="profiles" hidden>
+    <section class="card"><h3 data-en="Subscriptions">Подписки</h3>
+     <label><span data-en="Subscription URL">Ссылка подписки</span><input id="url" type="password" autocomplete="off" placeholder="https://"></label>
+     <div class="flex"><button id="add" class="primary edit" data-en="Add">Добавить</button><button class="edit" id="qrButton" data-en="QR image">QR из файла</button><input id="qr" type="file" accept="image/png,image/jpeg" hidden></div>
+     <div id="feeds"></div>
+     <button id="refresh" class="wide" data-en="Refresh all">Обновить подписки</button>
+    </section>
+    <section class="card"><h3 data-en="Local configurations">Свои конфигурации</h3>
+     <label><span data-en="Name">Название</span><input id="customName" maxlength="64"></label>
+     <label><span data-en="Configuration">Конфигурация</span><textarea rows="4" id="custom" placeholder="AmneziaWG, WireGuard, vless://" spellcheck="false"></textarea></label>
+     <div class="flex"><button id="import" class="primary edit" data-en="Save">Сохранить</button><button id="choose" data-en="Open file">Открыть файл</button></div>
+     <input id="localFile" type="file" accept=".conf,.txt,.json" hidden><div id="locals"></div>
+    </section>
+  </div>
+  <div class="page pair" id="routes" hidden>
+   <section class="card"><h3 data-en="Split tunneling">Раздельное туннелирование</h3>
+    <label><span data-en="Mode">Режим</span><select id="mode" class="edit"><option value="off" data-en="All traffic">Весь трафик</option><option value="only" data-en="Only listed via VPN">Только список через VPN</option><option value="direct" data-en="Bypass listed">Из списка напрямую</option></select></label>
+    <label><span data-en="IPv4 or networks">Адреса IPv4 или сети</span><textarea id="ranges" rows="3" placeholder="10.20.30.5, 10.77.0.0/24"></textarea></label>
+    <label><span data-en="Check a TCP service through VPN">Проверять TCP-сервис через VPN</span><input id="target" placeholder="10.20.30.5:25565"></label>
+    <small data-en="Choose source devices in the router firmware. Only explicitly allowed traffic can pass the local gateway.">Выбирайте устройства в прошивке. Шлюз пропускает только разрешённый трафик.</small>
+    <button class="primary wide edit" id="save" data-en="Save routes">Сохранить маршруты</button>
+   </section>
+   <section class="card"><h3 data-en="Address lists">Списки адресов</h3>
+    <label><span data-en="URL, domain or addresses">Ссылка, домен или адреса</span><textarea id="rule" rows="2"></textarea></label>
+    <div class="flex wrap"><button id="preview" class="edit" data-en="Preview">Предпросмотр</button><button id="resolve" class="edit" data-en="Resolve">Получить IP</button><button id="pick" data-en="File">Из файла</button><input type="file" id="listFile" accept=".json,.csv,.txt" hidden></div>
+    <div id="previewBox" hidden><p id="prefixes"></p><input id="lookup" placeholder="IPv4"><div class="flex"><button id="find" data-en="Find">Найти</button><button id="saveList" class="primary edit" data-en="Add">Добавить</button><button id="discard" data-en="Cancel">Отмена</button></div></div>
+    <div id="lists"></div>
+    <label class="switch"><span data-en="Refresh daily">Обновлять раз в сутки</span><input id="daily" type="checkbox"></label>
+   </section>
+  </div>
+  <div class="page pair" id="mask" hidden>
+   <section class="card"><h3 data-en="Masking">Маскировка</h3>
+    <label class="switch"><span data-en="Enable masking">Включить маскировку</span><input id="enabled" class="edit" type="checkbox"></label>
+    <label class="switch"><span data-en="Auto-select">Автоподбор</span><input id="auto" class="edit" type="checkbox"></label>
+    <label class="switch"><span data-en="Extended test">Длительная проверка</span><input id="stable" class="edit" type="checkbox"></label>
+    <label>UDP · AmneziaWG<select class="edit" id="udp"></select></label>
+    <label>TCP · VLESS<select class="edit" id="tcp"></select></label>
+   </section>
+   <section class="card"><h3 data-en="Check profile">Проверка профиля</h3><p id="picked"></p>
+    <button data-page="servers" class="wide" data-en="Choose server">Выбрать сервер</button><button id="probe" class="primary wide edit" data-en="Test profile">Проверить профиль</button>
+    <button id="discover" class="wide edit" data-en="Find profile">Подобрать профиль</button>
+    <small data-en="Testing temporarily opens a tunnel to the selected server.">При проверке Caelo временно подключается к выбранному серверу.</small>
+   </section>
+  </div>
+  <div class="page pair" id="settings" hidden>
+   <section class="card"><h3 data-en="Preferences">Параметры</h3>
+    <label><span data-en="AmneziaWG engine">Движок AmneziaWG</span><select id="engine" class="edit"><option value="go" data-en="Go · optimized">Go · ускоренный</option><option value="kernel" data-en="Kernel with fallback to Go">Ядро Linux с резервом Go</option><option value="standard" data-en="Go · standard">Go · стандартный</option></select></label>
+    <label><span data-en="External WireGuard / AmneziaWG MTU">MTU внешнего WireGuard / AmneziaWG</span><select id="gwmtu" class="edit"><option value="0" data-en="From profile">Из профиля</option><option>1280</option><option>1376</option><option>1420</option></select></label>
+    <label class="switch"><span data-en="Connect at startup">Подключаться при запуске</span><input id="startup" type="checkbox"></label>
+    <label><span data-en="Appearance">Оформление</span><select id="theme"><option value="dark" data-en="Dark">Тёмная</option><option value="light" data-en="Light">Светлая</option><option value="system" data-en="System">Системная</option></select></label>
+    <label><span data-en="Language">Язык</span><select id="language"><option value="ru">Русский</option><option value="en">English</option><option value="system" data-en="System">Системный</option></select></label>
+    <button id="signoutAll" class="wide" hidden data-en="Sign out of Caelo on all devices">Выйти из Caelo на всех устройствах</button>
+    <button id="forget" class="wide edit" data-en="Forget all data">Забыть все данные</button>
+   </section>
+   <section class="card"><h3 data-en="Updates">Обновления</h3><p id="build"></p>
+    <label class="switch"><span data-en="Automatic updates">Автообновление</span><input id="automatic" type="checkbox"></label>
+    <p id="result"></p>
+    <button id="poll" class="wide" data-en="Check for updates">Проверить обновления</button>
+    <button id="upgrade" class="wide primary" hidden></button>
+   </section>
+  </div>
+  <div class="page" id="diagnostics" hidden>
+   <section class="card"><h3 data-en="Connection">Подключение</h3><div id="facts"></div><button id="verify" class="wide" data-en="Check VPN">Проверить VPN</button>
+    <label class="switch"><span data-en="Event log">Журнал событий</span><input id="logging" type="checkbox"></label>
+    <pre id="log"></pre><button id="clear" data-en="Clear">Очистить</button>
+   </section>
+  </div>
+  <small id="locked" hidden data-en="Disconnect to edit network settings.">Для изменения параметров подключения отключите VPN.</small>
+  <div id="task" hidden><span id="progress"></span><button id="stop" data-en="Stop">Отменить</button></div>
+ </main>
+</div>
+<div id="notice" role="status" hidden></div>
+<script>/*PANEL_JS*/</script></body></html>

@@ -15,6 +15,9 @@ const resolvConf = "/etc/resolv.conf"
 
 // State is what the machine looked like before we touched it.
 type State struct {
+	endpointPinned bool
+	dnsChanged     bool
+	v6Blocked      []string
 	// DefaultGateway is the router traffic used before the tunnel. The tunnel's
 	// own packets keep using it, or they would be routed into themselves.
 	DefaultGateway string
@@ -137,6 +140,7 @@ func Apply(state *State, cfg Config) error {
 		return fmt.Errorf("pinning the endpoint route: %w", err)
 	}
 
+	state.endpointPinned = true
 	if len(cfg.routes) > 0 {
 		if err := routeBatch(cfg, "add"); err != nil {
 			return err
@@ -160,10 +164,13 @@ func Apply(state *State, cfg Config) error {
 	for _, half := range v6Halves {
 		// Failure is not fatal. A kernel built without IPv6 refuses these, and
 		// on that machine there is nothing to leak.
-		_, _ = run("ip", "-6", "route", "add", "unreachable", half)
+		if _, err := run("ip", "-6", "route", "add", "unreachable", half); err == nil {
+			state.v6Blocked = append(state.v6Blocked, half)
+		}
 	}
 
-	if len(cfg.DNS) > 0 {
+	if !cfg.KeepDNS && len(cfg.DNS) > 0 {
+		state.dnsChanged = true
 		if err := applyDNS(state, cfg); err != nil {
 			return err
 		}
@@ -263,14 +270,26 @@ func Restore(state *State, cfg Config) error {
 			attempt("removing route "+half, "ip", "route", "del", half, "dev", cfg.Interface)
 		}
 	}
-	attempt("removing the endpoint route", "ip", "route", "del", cfg.EndpointHost+"/32")
+	// После сна Wi-Fi уже мог потерять маршрут. Удаляем только собственную
+	// запись через исходный шлюз, а отсутствие проверяем без разбора текста ошибки.
+	if state.endpointPinned {
+		prefix := cfg.EndpointHost + "/32"
+		if _, err := run("ip", "-4", "route", "del", prefix, "via", state.DefaultGateway, "dev", state.DefaultInterface); err != nil {
+			routes, e := run("ip", "-4", "route", "show", "exact", prefix)
+			if e != nil || strings.Contains(routes, "via "+state.DefaultGateway+" dev "+state.DefaultInterface+" ") {
+				note("removing the endpoint route", err)
+			}
+		}
+	}
 
 	// Symmetrical with Apply: added without complaint, removed without one.
-	for _, half := range v6Halves {
+	for _, half := range state.v6Blocked {
 		_, _ = run("ip", "-6", "route", "del", "unreachable", half)
 	}
 
-	note("restoring DNS", restoreDNS(state, cfg))
+	if state.dnsChanged {
+		note("restoring DNS", restoreDNS(state, cfg))
+	}
 
 	if problems != nil {
 		return fmt.Errorf("the machine was not fully restored:\n  %s", strings.Join(problems, "\n  "))

@@ -153,3 +153,9 @@ func ForTrial(id string, stream bool) (Selection, error) {
 	}
 	return Selection{}, ErrProfile
 }
+
+// DisplayName возвращает подпись встроенного профиля без параметров транспорта.
+func DisplayName(id string) (string, string) {
+	p := catalog[id]
+	return p.RU, p.EN
+}

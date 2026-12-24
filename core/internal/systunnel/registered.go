@@ -71,6 +71,7 @@ func (c *Controller) startRegistered(node protocol.Config, policy *split.Policy)
 	}
 
 	network := system.Config{
+		KeepDNS:      c.keepDNS,
 		Interface:    name,
 		Handle:       handle,
 		Address:      address,

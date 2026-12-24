@@ -1,0 +1,16 @@
+[Unit]
+Description=Caelo — обновления Steam Deck
+After=network.target
+
+[Service]
+ExecStart=/var/lib/caelo-deck/caelo-update steamos-x64
+Restart=always
+RestartSec=10
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

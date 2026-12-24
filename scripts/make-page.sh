@@ -27,6 +27,8 @@ rows() {
   local specs=(
     "macos-dmg|macOS|Disk image, signed and notarised. Drag Caelo into Applications."
     "windows-setup-x64|Windows|Installer for 64-bit Windows. See the note below."
+    "steamos-x64|Steam Deck|Decky и системная служба для SteamOS."
+    "openwrt-arm64|OpenWrt|Шлюз для роутеров ARM64."
     "linux-appimage-x64|Linux|AppImage — one file, runs anywhere, installs nothing."
     "android-arm64-v8a|Android|Most phones from the last several years."
     "android-universal|Android (any)|Larger, but works on every architecture."

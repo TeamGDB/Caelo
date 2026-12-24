@@ -25,6 +25,9 @@ import (
 // would drift, and the drift would show up as a platform quietly ignoring
 // something the others act on.
 type Config struct {
+	// На Linux шлюз не должен менять общий DNS хоста.
+	KeepDNS bool
+
 	// Interface is the tunnel device: utun4 on macOS, caelo0 on Linux, Caelo
 	// on Windows.
 	Interface string

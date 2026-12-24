@@ -226,6 +226,32 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: linux-x64-tarball, path: dist/*.tar.gz, if-no-files-found: error }
 
+  deck-router:
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Проверить версию и собрать SteamOS и OpenWrt
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "${GITHUB_REF#refs/tags/v}" = "$(awk '/^version:/{split($2,v,"+");print v[1]}' pubspec.yaml)"
+          fi
+          scripts/build-deck-router.sh
+          scripts/test-device-updates.sh
+          cd core
+          go test ./cmd/caelo-agent ./cmd/caelo-lan ./cmd/caelo-update ./internal/release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deck-router
+          path: |
+            core/build/Caelo-SteamOS.tar.gz
+            core/build/Caelo-OpenWrt-arm64.tar.gz
+          if-no-files-found: error
+
   macos:
     runs-on: ${{ vars.CAELO_MACOS_INTEL == 'true' && 'macos-26-intel' || 'macos-latest' }}
     needs: version
@@ -504,7 +530,7 @@ jobs:
     #
     # Runs on dispatch as well as on tags, so the release page can be looked at
     # before there is anything to release. A dispatch run stays a draft.
-    needs: [version, android, linux, macos, windows]
+    needs: [version, android, linux, macos, windows, deck-router]
     # macOS is waited for but not required. A notarisation refused by Apple
     # for reasons of its own (an agreement to accept, a certificate to renew)
     # must not hold back the platforms that built; the manifest leaves macOS
@@ -514,6 +540,7 @@ jobs:
           needs.version.result == 'success' &&
           needs.android.result == 'success' &&
           needs.linux.result == 'success' &&
+          needs.deck-router.result == 'success' &&
           needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -584,6 +611,8 @@ jobs:
             | --- | --- |
             | Android | one APK per architecture, or the universal one if unsure |
             | Linux | `.deb`, `.rpm`, AppImage, or the tarball |
+            | Steam Deck | `Caelo-SteamOS.tar.gz` |
+            | OpenWrt ARM64 | `Caelo-OpenWrt-arm64.tar.gz` |
             | macOS | `.dmg` — drag Caelo into Applications |
             | Windows | installer, or the portable zip to run from a stick |
 

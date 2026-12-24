@@ -56,7 +56,9 @@ const HandshakeTimeout = 10 * time.Second
 // for concurrent use: the caller is a socket server handling one request while
 // another is still in flight.
 type Controller struct {
-	mu sync.Mutex
+	mu          sync.Mutex
+	keepDNS     bool
+	gatewayBind func() conn.Bind
 
 	device  *device.Device
 	state   *system.State
@@ -72,6 +74,22 @@ type Controller struct {
 func New(verbose bool) *Controller {
 	diag.SetVerbose(verbose)
 	return &Controller{}
+}
+
+// NewGateway оставляет DNS хоста под управлением прошивки. Сетевое
+// пространство изолирует маршруты, но не файл /etc/resolv.conf.
+func NewGateway() *Controller {
+	c := New(false)
+	c.keepDNS = true
+	return c
+}
+
+// NewGatewayWithBind сохраняет штатный сокет для профилей с дополнительной
+// обработкой пакетов, которым нужен доступ к дескриптору и настройкам TTL.
+func NewGatewayWithBind(makeBind func() conn.Bind) *Controller {
+	c := NewGateway()
+	c.gatewayBind = makeBind
+	return c
 }
 
 // Start brings the tunnel up and points the machine at it.
@@ -131,7 +149,11 @@ func (c *Controller) StartWithPolicy(configText string, policy *split.Policy) (*
 	// own type: deviceHandle reads the Windows LUID from it by type, and a
 	// wrapper there would hand routing an adapter handle of zero.
 	meter := rtt.New()
-	dev := device.NewDevice(rtt.Wrap(tunDevice, meter), cfg.WrapBind(conn.NewDefaultBind()), diag.DeviceLogger())
+	makeBind := conn.NewDefaultBind
+	if c.gatewayBind != nil && cfg.MaskProfile == "" && net.ParseIP(endpointHost).To4() != nil {
+		makeBind = c.gatewayBind
+	}
+	dev := device.NewDevice(rtt.Wrap(tunDevice, meter), cfg.WrapBind(makeBind()), diag.DeviceLogger())
 
 	fail := func(err error) (*Status, error) {
 		dev.Close()
@@ -154,6 +176,7 @@ func (c *Controller) StartWithPolicy(configText string, policy *split.Policy) (*
 	}
 
 	network := system.Config{
+		KeepDNS:      c.keepDNS,
 		Interface:    name,
 		Handle:       deviceHandle(tunDevice),
 		Address:      cfg.Addresses[0].String(),

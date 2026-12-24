@@ -1,0 +1,7 @@
+{
+  "name": "Caelo",
+  "author": "TeamGDB",
+  "flags": [],
+  "api_version": 1,
+  "publish": {"tags":["vpn","network"],"description":"Управление Caelo в игровом режиме"}
+}
