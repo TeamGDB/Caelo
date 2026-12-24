@@ -4,15 +4,9 @@ START=99
 STOP=8
 
 start_service() {
-    local state device addr mask
-    state=$(ubus call network.interface.lan status) || return 1
-    device=$(echo "$state" | jsonfilter -e '@.l3_device')
-    addr=$(echo "$state" | jsonfilter -e '@["ipv4-address"][0].address')
-    mask=$(echo "$state" | jsonfilter -e '@["ipv4-address"][0].mask')
-    [ -n "$device" ] && [ -n "$addr" ] && [ -n "$mask" ] || return 1
-    [ -x /usr/bin/ucode ] && [ -s /etc/nginx/nginx.cer ] && [ -s /etc/nginx/nginx.key ] || return 1
+    [ -x /usr/bin/ucode ] || return 1
     procd_open_instance
-    procd_set_param command /usr/lib/caelo-router/caelo-lan -lan "$addr/$mask" -iface "$device" -cert /etc/nginx/nginx.cer -key /etc/nginx/nginx.key
+    procd_set_param command /usr/lib/caelo-router/gateway lan
     procd_set_param env GOMEMLIMIT=32MiB GOMAXPROCS=2
     procd_set_param respawn 3600 10 15
     procd_set_param stderr 1

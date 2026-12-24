@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/TeamGDB/Caelo/core/internal/awg"
@@ -17,6 +18,7 @@ import (
 // Прошивка отправляет в локальный WireGuard весь трафик устройства. В обход
 // внешнего туннеля могут выйти только явно указанные адреса из списка direct.
 type gateway struct {
+	dns atomic.Pointer[netip.Addr]
 	*systunnel.Controller
 	native *kernelTunnel
 	engine string
@@ -66,6 +68,7 @@ func (g *gateway) StartWithPolicy(raw string, p *split.Policy) (*systunnel.Statu
 }
 
 func (g *gateway) Stop() error {
+	g.dns.Store(nil)
 	cleanup := bypass(nil)
 	g.engine = ""
 	if g.native != nil {
@@ -87,6 +90,17 @@ func validMTU(n int) bool { return n == 0 || n == 1280 || n == 1376 || n == 1420
 // Подписка может заново выдать профиль с другим MTU. Пользовательская
 // настройка относится только к внешнему WG шлюза и не меняет сам профиль.
 func (g *gateway) start(raw string, p *split.Policy, mtu int, mode string) error {
+	if err := g.startEngine(raw, p, mtu, mode); err != nil {
+		return err
+	}
+	if p == nil || p.Mode == split.Direct {
+		server := tunnelResolver(raw)
+		g.dns.Store(&server)
+	}
+	return nil
+}
+
+func (g *gateway) startEngine(raw string, p *split.Policy, mtu int, mode string) error {
 	if !validMTU(mtu) {
 		return fmt.Errorf("invalid gateway MTU")
 	}

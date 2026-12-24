@@ -80,7 +80,9 @@ func run() error {
 		if len(token) < 32 {
 			return fmt.Errorf("token")
 		}
-		ctrl = &gateway{Controller: systunnel.NewGateway()}
+		g := &gateway{Controller: systunnel.NewGateway()}
+		net.DefaultResolver = g.resolver()
+		ctrl = g
 		name = "OpenWrt"
 	}
 	if err := os.MkdirAll(*dir, 0700); err != nil {
@@ -133,12 +135,16 @@ func run() error {
 	if *router {
 		s := &http.Server{Addr: "169.254.217.2:8792", Handler: a.web(token), ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 		defer s.Close()
-		listener, err := net.Listen("tcp4", s.Addr)
-		if err != nil {
-			return err
-		}
-		go func() { done <- s.Serve(listener) }()
-		updateclient.Query("ready-" + updateclient.Build)
+		go func() {
+			listener, err := listenPanel(ctx, func() (net.Listener, error) { return net.Listen("tcp4", s.Addr) })
+			if err != nil {
+				done <- err
+				return
+			}
+			defer listener.Close()
+			go updateclient.Query("ready-" + updateclient.Build)
+			done <- s.Serve(listener)
+		}()
 	} else {
 		go func() {
 			scan := bufio.NewScanner(os.Stdin)

@@ -19,7 +19,32 @@ nft add table inet fw4
 nft 'add chain inet fw4 forward { type filter hook forward priority 0; policy drop; }'
 nft add rule inet fw4 forward ct state established,related accept
 nft list chain inet fw4 forward >/tmp/forward.before
-/test/gateway up
+# Чужой каталог нельзя затирать даже при включённом автозапуске.
+mkdir -p /etc/netns/caelo-router
+dns=/etc/netns/caelo-router/resolv.conf
+echo 'nameserver 192.0.2.54' >"$dns"
+if /test/gateway up; then exit 1; fi
+grep -qx 'nameserver 192.0.2.54' "$dns"
+# В имитации холодной загрузки остаётся только старый файл в /etc.
+printf '# Caelo managed resolver\nnameserver 192.0.2.54\n' >"$dns"
+mkdir -p /usr/lib/caelo-router
+ln -s /test/caelo-agent /usr/lib/caelo-router/caelo-agent
+/test/gateway prepare
+ip route del default
+/test/gateway serve &
+boot=$!
+sleep 1
+kill -0 "$boot"
+if ip link show caelo-host 2>/dev/null; then exit 1; fi
+ip route add default via 192.0.2.254
+for i in 1 2 3 4 5 6; do
+    if ip -n caelo-router link show caelo-in 2>/dev/null | grep -q 'state UNKNOWN'; then break; fi
+    sleep 1
+done
+test -s "$r/agent.json" || sleep 1
+test -s "$r/agent.json"
+kill "$boot"
+wait "$boot"
 # При переключении профиля GL.iNet заново строит цепочку forward.
 test -s "$include"
 /test/gateway sync-fw4
@@ -42,7 +67,8 @@ wg setconf localtest /tmp/wg
 ip addr add 10.77.42.2/30 dev localtest
 ip link set localtest up
 ping -q -c 1 -W 2 10.77.42.1
-ip netns exec caelo-router /test/caelo-agent -router -data "$r" &
+# Восстановление процесса не пересоздаёт работающий WireGuard.
+/test/gateway serve &
 pid=$!
 sleep 1
 ui() { curl --fail -sS -H 'Host: 127.0.0.1:8792' -H 'Origin: http://127.0.0.1:8792' "$@" http://169.254.217.2:8792/api; }

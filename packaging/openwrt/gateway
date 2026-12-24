@@ -9,6 +9,31 @@ guest=caelo-wan
 local_ip=169.254.217.1
 peer_ip=169.254.217.2
 run=/var/run/caelo-router
+netdir=/etc/netns/$ns
+dnsfile=$netdir/resolv.conf
+dns_marker='# Caelo managed resolver'
+dns_source=/tmp/resolv.conf.d/resolv.conf.auto
+wan_name() {
+    ip -4 route show default | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}'
+}
+wan_dns() {
+    awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ {print $1,$2}' "$dns_source"
+}
+owns_dns() {
+    [ ! -L "$netdir" ] && [ -f "$dnsfile" ] && [ ! -L "$dnsfile" ] &&
+        [ "$(head -n 1 "$dnsfile")" = "$dns_marker" ]
+}
+# Внезапная потеря питания убирает netns из ядра, но не из /etc.
+# Не подменяем чужой resolv.conf или другие файлы пространства.
+check_dns() {
+    [ ! -L "$netdir" ] || return 1
+    [ -e "$netdir" ] || return 0
+    owns_dns && [ "$(ls -A "$netdir")" = resolv.conf ]
+}
+ready() {
+    [ -n "$(wan_name)" ] && [ -s "$dns_source" ] && [ -n "$(wan_dns)" ] &&
+        [ "$(cat /proc/sys/net/ipv4/ip_forward)" = 1 ]
+}
 nsrun() { ip netns exec "$ns" "$@"; }
 # В OpenWrt независимая цепочка inet/fw4 может отвергнуть уже принятый
 # в iptables пакет. Разрешение действует только от veth шлюза к его WAN.
@@ -66,8 +91,11 @@ down() {
     ip rule del pref 91 from "$peer_ip/32" iif "$host" lookup main 2>/dev/null
     ip link del "$host" 2>/dev/null
     ip netns del "$ns" 2>/dev/null
-    rm -f "$run/wan" "/etc/netns/$ns/resolv.conf"
-    rmdir "/etc/netns/$ns" 2>/dev/null
+    rm -f "$run/wan"
+    if owns_dns; then
+        rm -f "$dnsfile"
+        rmdir "$netdir" 2>/dev/null
+    fi
     set -e
 }
 setup() {
@@ -95,7 +123,7 @@ setup() {
 }
 up() {
     [ "$(cat /proc/sys/net/ipv4/ip_forward)" = 1 ]
-    wan=$(ip -4 route show default | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
+    wan=$(wan_name)
     [ -n "$wan" ]
     if ip link show "$host" >/dev/null 2>&1 || ip netns list | grep -q "^$ns\b"; then
         echo 'Имя интерфейса или сети занято' >&2
@@ -106,15 +134,17 @@ up() {
         exit 1
     fi
     if ip -4 route show | grep -q '^169\.254\.217\.0/30 '; then exit 1; fi
-    [ ! -e "/etc/netns/$ns" ]
+    check_dns
+    ready
     mkdir -p "$run"
     ip netns add "$ns"
     echo "$wan" > "$run/wan"
     trap 'down' EXIT
     # DNS прошивки слушает loopback хоста, в новом пространстве он недоступен.
-    mkdir -p "/etc/netns/$ns"
-    awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ {print $1,$2}' /tmp/resolv.conf.d/resolv.conf.auto > "/etc/netns/$ns/resolv.conf"
-    test -s "/etc/netns/$ns/resolv.conf"
+    mkdir -p "$netdir"
+    resolver=$(wan_dns)
+    test -n "$resolver"
+    printf '%s\n%s\n' "$dns_marker" "$resolver" > "$dnsfile"
     ip link add "$host" type veth peer name "$guest" netns "$ns"
     ip addr add "$local_ip/30" dev "$host"
     ip link set "$host" up
@@ -149,7 +179,35 @@ up() {
     nsrun ip link set caelo-in mtu 1420 up
     trap - EXIT
 }
+# Ждём выдачи адреса в дочернем процессе procd. Загрузка остальных служб
+# продолжается даже с отключённым кабелем или долгим ответом DHCP.
+serve() {
+    if [ -s "$run/wan" ] && ip -n "$ns" link show caelo-in >/dev/null 2>&1; then
+        ip link show "$host" >/dev/null
+    else
+        while ! ready; do sleep 3; done
+        up
+    fi
+    exec ip netns exec "$ns" /usr/lib/caelo-router/caelo-agent -router -data "$dir"
+}
+lan() {
+    while :; do
+        if state=$(ubus call network.interface.lan status 2>/dev/null); then
+            device=$(echo "$state" | jsonfilter -e '@.l3_device' || :)
+            addr=$(echo "$state" | jsonfilter -e '@["ipv4-address"][0].address' || :)
+            mask=$(echo "$state" | jsonfilter -e '@["ipv4-address"][0].mask' || :)
+            if [ -n "$device" ] && [ -n "$addr" ] && [ -n "$mask" ] &&
+                [ -s /etc/nginx/nginx.cer ] && [ -s /etc/nginx/nginx.key ]; then
+                exec /usr/lib/caelo-router/caelo-lan -lan "$addr/$mask" -iface "$device" -cert /etc/nginx/nginx.cer -key /etc/nginx/nginx.key
+            fi
+        fi
+        sleep 3
+    done
+}
 case "${1:-}" in
+    prepare) setup ;;
+    serve) serve ;;
+    lan) lan ;;
     up) setup; up ;;
     down) down ;;
     sync-fw4)
