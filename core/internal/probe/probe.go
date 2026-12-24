@@ -153,7 +153,7 @@ func run(parent context.Context, configText string, opts Options, check *stabili
 		bind = conn.NewDefaultBind()
 	}
 	dev := device.NewDevice(rtt.Wrap(tunnel, meter), cfg.WrapBind(bind), clock.logger(diag.DeviceLogger()))
-	defer dev.Close()
+	defer awg.CloseNetstack(dev)
 
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
 		return nil, fmt.Errorf("configuring device: %w", err)

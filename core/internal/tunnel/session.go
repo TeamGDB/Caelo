@@ -95,11 +95,11 @@ func (s *Session) Connect(configText string) (*Info, error) {
 	dev := device.NewDevice(tun, cfg.WrapBind(conn.NewDefaultBind()), diag.DeviceLogger())
 
 	if err := dev.IpcSet(cfg.IPC()); err != nil {
-		dev.Close()
+		awg.CloseNetstack(dev)
 		return nil, fmt.Errorf("configuring device: %w", err)
 	}
 	if err := dev.Up(); err != nil {
-		dev.Close()
+		awg.CloseNetstack(dev)
 		return nil, fmt.Errorf("bringing device up: %w", err)
 	}
 
@@ -115,7 +115,7 @@ func (s *Session) Connect(configText string) (*Info, error) {
 	// Closed after the swap, not before: a failed Connect should leave the
 	// tunnel that was already working alone.
 	if previous != nil {
-		previous.Close()
+		awg.CloseNetstack(previous)
 	}
 	if previousDialer != nil {
 		previousDialer.Close()
@@ -153,7 +153,7 @@ func (s *Session) connectRegistered(node protocol.Config) (*Info, error) {
 	s.mu.Unlock()
 
 	if previous != nil {
-		previous.Close()
+		awg.CloseNetstack(previous)
 	}
 	if previousDialer != nil {
 		previousDialer.Close()
@@ -271,7 +271,7 @@ func (s *Session) Disconnect() {
 	s.mu.Unlock()
 
 	if dev != nil {
-		dev.Close()
+		awg.CloseNetstack(dev)
 	}
 	if dialer != nil {
 		dialer.Close()
